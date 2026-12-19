@@ -28,11 +28,54 @@
   #skip { right:16px; } #sound { left:16px; }
   .choices { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:16px; }
   a.cta { display:block; text-align:center; margin-top:16px; color:var(--charcoal); font-weight:700; }
+  /* landing */
+  #landing { text-align:center; padding:24px; background:radial-gradient(ellipse at 50% 60%, #fff 0%, var(--cream) 60%); }
+  #landing .eyebrow { font-size:13px; letter-spacing:2px; text-transform:uppercase; color:#6b6a64; }
+  #landing h1 { font-size:clamp(38px,7vw,68px); line-height:1.05; max-width:760px; margin:14px 0; }
+  #landing p { max-width:460px; color:#4a4945; margin:0 auto 26px; }
+  #landing button { font-size:18px; padding:15px 30px; animation:breathe 4s ease-in-out infinite; }
+  @keyframes breathe { 0%,100% { box-shadow:0 0 0 0 rgba(200,232,138,.0); transform:scale(1); }
+                       50% { box-shadow:0 0 0 14px rgba(200,232,138,.55); transform:scale(1.04); } }
+  #landing .small { font-size:13px; color:#77766f; margin-top:18px; }
+  .dots span { display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--olive);
+               margin:0 4px; animation:drift 2.4s ease-in-out infinite; }
+  .dots span:nth-child(2) { animation-delay:.3s } .dots span:nth-child(3) { animation-delay:.6s }
+  @keyframes drift { 0%,100% { opacity:.25 } 50% { opacity:1 } }
+  /* sneaky ? */
+  #q { position:fixed; right:16px; bottom:16px; width:38px; height:38px; padding:0; border-radius:50%;
+       font-family:Georgia,serif; font-size:18px; z-index:20; background:rgba(251,244,234,.9); color:var(--charcoal); }
+  #note { position:fixed; right:16px; bottom:64px; width:min(330px,calc(100vw - 32px)); z-index:20;
+          background:#fff; border:1.5px solid var(--charcoal); border-radius:16px; padding:18px;
+          box-shadow:0 10px 30px rgba(39,38,36,.15); font-size:15px; }
+  #note b.slow { display:block; font-family:Georgia,serif; font-size:20px; font-weight:500; margin-top:10px; }
+  #note .bar { height:3px; background:var(--mist); border-radius:3px; margin-top:12px; overflow:hidden; }
+  #note .bar i { display:block; height:100%; width:0; background:var(--olive); }
+  #note .stay { background:none; border:none; color:#6b6a64; padding:6px 0 0; font-weight:500; text-decoration:underline; }
 </style>
 </head>
 <body>
+<!-- landing -->
+<div class="layer" id="landing">
+  <div class="eyebrow">A 30-second experiment</div>
+  <h1>What if checkout made you slow down?</h1>
+  <p>You're one click from buying something. Before you do, step inside the moment, at full speed, and see what happens when you breathe.</p>
+  <button id="enter">I'm curious</button>
+  <div class="small">Works best with headphones · sound is optional · skip anytime</div>
+  <div class="dots" style="margin-top:22px"><span></span><span></span><span></span></div>
+</div>
+
+<!-- sneaky ? -->
+<button id="q" aria-label="What is this?">?</button>
+<div id="note" class="hidden" role="dialog" aria-live="polite">
+  <div>Oh hey, since you're here, here's the one-liner: we improve spending habits using friction, and this game will be part of our suite by Q3 '27.</div>
+  <div style="margin-top:8px">If you want to improve your spending habits, keep an eye out for our official launch on Instagram.</div>
+  <b class="slow">Thanks, and stay slow.</b>
+  <div class="bar"><i id="barFill"></i></div>
+  <button class="stay" id="stay">stay here</button>
+</div>
+
 <!-- mock checkout -->
-<div class="layer" id="shop">
+<div class="layer hidden" id="shop">
   <div class="cart">
     <h2>Your cart</h2>
     <div class="row"><span>Wireless headphones</span><b>$299</b></div>
@@ -147,9 +190,22 @@ $("sound").onclick = () => {
   $("sound").textContent = "Sound: " + (on ? "on" : "off");
 };
 
+// ---------- landing + sneaky "?" ----------
+$("enter").onclick = () => { $("landing").classList.add("hidden"); $("shop").classList.remove("hidden"); };
+let whisk = null;
+$("q").onclick = () => {
+  if (whisk) return;
+  $("note").classList.remove("hidden");
+  const bar = $("barFill"); bar.style.transition = "none"; bar.style.width = "0";
+  requestAnimationFrame(() => { bar.style.transition = "width 6s linear"; bar.style.width = "100%"; });
+  whisk = setTimeout(() => { location.href = "https://www.instagram.com/cognoscene/"; }, 6000);
+};
+$("stay").onclick = () => { clearTimeout(whisk); whisk = null; $("note").classList.add("hidden"); };
+
 // ---------- flow ----------
 $("checkout").onclick = () => {
-  ["shop"].forEach(i => $(i).classList.add("hidden"));
+  ["shop","q","note"].forEach(i => $(i).classList.add("hidden"));
+  clearTimeout(whisk); whisk = null;
   ["hud","skip","sound","kmh"].forEach(i => $(i).classList.remove("hidden"));
   renderer.domElement.classList.remove("hidden");
   t0 = last = performance.now(); running = true; brake = 0;
@@ -161,6 +217,7 @@ function finish() {
   if (audio) audio.master.gain.setTargetAtTime(0, audio.ctx.currentTime, .3);
   ["hud","skip","sound","kmh"].forEach(i => $(i).classList.add("hidden"));
   $("end").classList.remove("hidden");
+  $("q").classList.remove("hidden");
 }
 $("skip").onclick = finish;
 document.querySelectorAll("#end .choices button").forEach(b => b.onclick = () => {
@@ -173,14 +230,14 @@ function loop(now) {
   if (t >= DUR) return finish();
   const speed = Math.max(0, base(t) * (1 - brake * Math.min(1, (t - 4) / 6)));
   const k = 1 - speed / TOP; // 0 = rush, 1 = calm
-  const move = speed * 60 * dt * (REDUCED ? 0.15 : 1);
+  const move = speed * speed * 140 * dt * (REDUCED ? 0.1 : 1); // squared: much faster rush, gentle tail
 
   for (const p of props) { p.position.z += move; if (p.position.z > 5) p.position.z -= 200; }
-  for (const s of streaks) { s.position.z += move * 1.6; if (s.position.z > 5) s.position.z -= 120; }
-  streakMat.opacity = .35 * speed;
+  for (const s of streaks) { s.position.z += move * 2.2; if (s.position.z > 5) s.position.z -= 120; }
+  streakMat.opacity = .5 * speed;
   scene.background.copy(RUSH).lerp(CALM, k); scene.fog.color.copy(scene.background);
   scene.fog.far = 120 - 85 * k;
-  camera.fov = REDUCED ? 70 : 100 - 40 * k; camera.updateProjectionMatrix();
+  camera.fov = REDUCED ? 70 : 112 - 52 * k; camera.updateProjectionMatrix();
   camera.position.y = 1.6 + (REDUCED ? 0 : Math.sin(t * (6 + 10 * speed)) * 0.08 * speed);
 
   const phase = guide(t), c = (t - 4) % 10;
