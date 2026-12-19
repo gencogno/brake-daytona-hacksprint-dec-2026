@@ -2,10 +2,14 @@
 
 ## ▶ Play it live (hosted on Daytona)
 
-**https://8000-78281e2f-7289-4360-adf0-d93668421571.daytonaproxy01.net**
+| | Link |
+|---|---|
+| **3D Decelerator** (main experience) | **https://8001-78281e2f-7289-4360-adf0-d93668421571.daytonaproxy01.net** |
+| **BRAKE** (reflection + puzzle game) | https://8000-78281e2f-7289-4360-adf0-d93668421571.daytonaproxy01.net |
 
-**New: 3D Decelerator prototype:** https://8001-78281e2f-7289-4360-adf0-d93668421571.daytonaproxy01.net
-Click Checkout and you're pulled into a 30-second first-person run that slows as you breathe. Hold space (or press and hold the screen) to breathe in; release on the cue to breathe out and brake harder. Skip is always available. Sound is off by default (toggle at top left). Reduced-motion users get a calmer camera. Source: `decelerator/index.html`.
+> *Heads-up: on your first visit, Daytona shows a "Preview URL Warning" page. That's Daytona's standard notice for sandbox preview links. Click **"I Understand, Continue"** to enter.*
+
+**3D Decelerator:** click Checkout and the cart blurs past as you're pulled into a 30-second first-person run. Hold <kbd>space</kbd> (or press and hold the screen) as the ring grows, and let go as it shrinks. Breathe in sync with the ring and you brake harder. Skip (or Esc) is always available; sound is off by default (footsteps, wind and a breath tone, measured to web loudness norms with a −1 dB peak ceiling); a "calmer motion" option removes streaks and camera movement. Add `?debug` to the URL to see frame rate and loudness. Source: `decelerator/index.html`.
 
 The BRAKE game runs in a public Daytona sandbox, so no login is needed. The hosted demo uses built-in questions, because the sandbox's network tier blocks outbound AI calls; the full Nosana AI version runs locally (see below). If the link is down, launch your own copy in about 1 minute with `python deploy_daytona.py` (needs a Daytona API key).
 
