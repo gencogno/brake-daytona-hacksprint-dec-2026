@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Decelerator (prototype): 30 seconds to slow down</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500&family=Be+Vietnam+Pro:wght@400;800&display=swap" rel="stylesheet">
 <style>
   :root { --cream:#FBF4EA; --charcoal:#272624; --lime:#C8E88A; --olive:#87A04D; --mist:#EBEBEB; }
   html,body { margin:0; height:100%; overflow:hidden; background:var(--cream); color:var(--charcoal);
@@ -84,6 +84,12 @@
   #note .bar { height:3px; background:var(--mist); border-radius:3px; margin-top:12px; overflow:hidden; }
   #note .bar i { display:block; height:100%; width:0; background:var(--olive); }
   #note .stay { background:none; border:none; color:#6b6a64; padding:6px 0 0; font-weight:500; text-decoration:underline; }
+  /* Cognoscene type standard (UI_DESIGN_SYSTEM 16 Dec 2026) */
+  body, button, input, kbd { font-family:"Be Vietnam Pro",system-ui,sans-serif; letter-spacing:-0.03em; }
+  h1, h2, #cue, #count, #kmh, .arrive .reply, #note b.slow { font-family:"Newsreader","Times New Roman",Times,serif; font-weight:500; letter-spacing:-0.05em; line-height:1.1; }
+  button { font-weight:800; letter-spacing:-0.06em; }
+  .eyebrow, #hint, .small, .stats, .foot, #syncChip { font-size:12px !important; letter-spacing:-0.01em !important; }
+  #cue { text-shadow:none; background:rgba(251,244,234,.7); padding:4px 16px; border-radius:999px; }
 </style>
 </head>
 <body>
