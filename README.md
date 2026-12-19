@@ -1,5 +1,11 @@
 # BRAKE: a moment of friction before you buy
 
+## ▶ Play it live (hosted on Daytona)
+
+**https://8000-78281e2f-7289-4360-adf0-d93668421571.daytonaproxy01.net**
+
+It runs in a public Daytona sandbox, so no login is needed. The hosted demo uses built-in questions, because the sandbox's network tier blocks outbound AI calls; the full Nosana AI version runs locally (see below). If the link is down, launch your own copy in about 1 minute with `python deploy_daytona.py` (needs a Daytona API key).
+
 Built at **Daytona HackSprint Singapore: End of Year Hack** (19 Dec 2026) by the team behind [Cognoscene](https://www.instagram.com/cognoscene/).
 
 You're heading toward checkout at 100 km/h. BRAKE slows you down with three short moments of reflection and "brake puzzles". At the end you choose: continue, wait 24h, remove the item, or "not sure". Every choice is valid. **Friction, not restriction.** No blocking, no judgement, no verdict.
