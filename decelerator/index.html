@@ -4,14 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Decelerator (prototype): 30 seconds to slow down</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">
 <style>
   :root { --cream:#FBF4EA; --charcoal:#272624; --lime:#C8E88A; --olive:#87A04D; --mist:#EBEBEB; }
   html,body { margin:0; height:100%; overflow:hidden; background:var(--cream); color:var(--charcoal);
               font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; user-select:none; }
   canvas { display:block; }
+  #grain { position:fixed; inset:0; pointer-events:none; z-index:3; opacity:.07; mix-blend-mode:multiply;
+           background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>"); background-size:160px 160px; }
   .layer { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; flex-direction:column; }
   .hidden { display:none !important; }
-  h1,h2 { font-family:Georgia,"Times New Roman",serif; font-weight:500; margin:0 0 8px; }
+  h1,h2 { font-family:"Newsreader",Georgia,"Times New Roman",serif; font-weight:500; margin:0 0 8px; }
   .cart { background:#fff; border:1px solid var(--mist); border-radius:18px; padding:26px; width:min(380px,88vw); }
   .row { display:flex; justify-content:space-between; margin:6px 0; }
   button { font:inherit; font-weight:600; cursor:pointer; border-radius:999px; padding:12px 22px;
@@ -22,8 +26,8 @@
           display:flex; align-items:center; justify-content:center; position:relative; }
   #fill { position:absolute; border-radius:50%; background:rgba(200,232,138,.55);
           border:1.5px solid var(--charcoal); width:40px; height:40px; transition:width .12s, height .12s; }
-  #cue { margin-top:18px; font-family:Georgia,serif; font-size:22px; text-shadow:0 1px 8px var(--cream); }
-  #kmh { position:fixed; left:20px; bottom:16px; font-family:Georgia,serif; font-size:28px; }
+  #cue { margin-top:18px; font-family:"Newsreader",Georgia,serif; font-size:22px; text-shadow:0 1px 8px var(--cream); }
+  #kmh { position:fixed; left:20px; bottom:16px; font-family:"Newsreader",Georgia,serif; font-size:28px; }
   .corner { position:fixed; top:16px; z-index:5; }
   #skip { right:16px; } #sound { left:16px; }
   .choices { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:16px; }
@@ -43,17 +47,18 @@
   @keyframes drift { 0%,100% { opacity:.25 } 50% { opacity:1 } }
   /* sneaky ? */
   #q { position:fixed; right:16px; bottom:16px; width:38px; height:38px; padding:0; border-radius:50%;
-       font-family:Georgia,serif; font-size:18px; z-index:20; background:rgba(251,244,234,.9); color:var(--charcoal); }
+       font-family:"Newsreader",Georgia,serif; font-size:18px; z-index:20; background:rgba(251,244,234,.9); color:var(--charcoal); }
   #note { position:fixed; right:16px; bottom:64px; width:min(330px,calc(100vw - 32px)); z-index:20;
           background:#fff; border:1.5px solid var(--charcoal); border-radius:16px; padding:18px;
           box-shadow:0 10px 30px rgba(39,38,36,.15); font-size:15px; }
-  #note b.slow { display:block; font-family:Georgia,serif; font-size:20px; font-weight:500; margin-top:10px; }
+  #note b.slow { display:block; font-family:"Newsreader",Georgia,serif; font-size:20px; font-weight:500; margin-top:10px; }
   #note .bar { height:3px; background:var(--mist); border-radius:3px; margin-top:12px; overflow:hidden; }
   #note .bar i { display:block; height:100%; width:0; background:var(--olive); }
   #note .stay { background:none; border:none; color:#6b6a64; padding:6px 0 0; font-weight:500; text-decoration:underline; }
 </style>
 </head>
 <body>
+<div id="grain"></div>
 <!-- landing -->
 <div class="layer" id="landing">
   <div class="eyebrow">A 30-second experiment</div>
@@ -130,25 +135,83 @@ const camera = new THREE.PerspectiveCamera(100, innerWidth / innerHeight, 0.1, 3
 camera.position.set(0, 1.6, 0);
 scene.add(new THREE.HemisphereLight("#FBF4EA", "#87A04D", 1.4));
 
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 400), new THREE.MeshLambertMaterial({ color:"#ACABA2" }));
-ground.rotation.x = -Math.PI / 2; ground.position.z = -150; scene.add(ground);
-const path = new THREE.Mesh(new THREE.PlaneGeometry(3, 400), new THREE.MeshLambertMaterial({ color:"#EBEBEB" }));
-path.rotation.x = -Math.PI / 2; path.position.set(0, 0.01, -150); scene.add(path);
+const sun = new THREE.DirectionalLight("#FFF6E6", 1.1); sun.position.set(-30, 40, -20); scene.add(sun);
 
-// passing pillars (stone/olive low-poly cones) + speed streaks
-const props = [], streaks = [];
-const coneGeo = new THREE.ConeGeometry(0.8, 4, 5), coneMat = new THREE.MeshLambertMaterial({ color:"#87A04D", flatShading:true });
-for (let i = 0; i < 60; i++) {
-  const m = new THREE.Mesh(coneGeo, coneMat);
-  m.position.set((Math.random() < .5 ? -1 : 1) * (3 + Math.random() * 14), 2, -Math.random() * 200);
-  m.scale.setScalar(0.6 + Math.random()); scene.add(m); props.push(m);
+// seeded RNG: every replay looks identical (animate skill: deterministic replay)
+let seed = 20261219;
+const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+
+// ---- terrain: rolling matte hills, flat valley for the path; tiles every 200 units ----
+const TILE = 200, P = Math.PI * 2;
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const height = (x, z) => smooth(4.5, 22, Math.abs(x)) *
+  (3 + 2.2 * Math.sin(z * P / 50 + x * 0.13) + 1.4 * Math.sin(z * P / 100 - x * 0.07) + 0.6 * Math.sin(z * P / 40 + x * 0.4));
+const terrainGeo = new THREE.PlaneGeometry(160, TILE, 96, 120);
+terrainGeo.rotateX(-Math.PI / 2);
+const pos = terrainGeo.attributes.position, cols = [];
+const LOW = new THREE.Color("#B7B5AA"), MID = new THREE.Color("#A3AE84"), HIGH = new THREE.Color("#87A04D");
+for (let i = 0; i < pos.count; i++) {
+  const x = pos.getX(i), z = pos.getZ(i), h = height(x, z - 100);
+  pos.setY(i, h);
+  const c = h < 2 ? LOW.clone().lerp(MID, h / 2) : MID.clone().lerp(HIGH, Math.min(1, (h - 2) / 4));
+  c.offsetHSL(0, 0, (rand() - .5) * 0.025); // fine matte grain baked into the surface
+  cols.push(c.r, c.g, c.b);
 }
+terrainGeo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
+terrainGeo.computeVertexNormals();
+const terrainMat = new THREE.MeshLambertMaterial({ vertexColors:true, flatShading:true });
+const tiles = [-100, -300].map(c0 => { const m = new THREE.Mesh(terrainGeo, terrainMat); m.userData.c0 = c0; scene.add(m); return m; });
+
+const path = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 420), new THREE.MeshLambertMaterial({ color:"#F3ECDF" }));
+path.rotation.x = -Math.PI / 2; path.position.set(0, 0.03, -190); scene.add(path);
+
+// ---- props: low-poly trees + rocks; they part to open a clearing as you slow ----
+const props = [];
+const trunkGeo = new THREE.CylinderGeometry(0.12, 0.2, 1.4, 5), trunkMat = new THREE.MeshLambertMaterial({ color:"#5E5B52", flatShading:true });
+const crownGeo = new THREE.IcosahedronGeometry(1.1, 0);
+const crownMats = ["#87A04D", "#9CB565", "#C8E88A"].map(c => new THREE.MeshLambertMaterial({ color:c, flatShading:true }));
+const rockGeo = new THREE.DodecahedronGeometry(0.6, 0), rockMat = new THREE.MeshLambertMaterial({ color:"#ACABA2", flatShading:true });
+for (let i = 0; i < 90; i++) {
+  const g = new THREE.Group(), tree = rand() < 0.7;
+  if (tree) {
+    const trunk = new THREE.Mesh(trunkGeo, trunkMat); trunk.position.y = 0.7; g.add(trunk);
+    const crown = new THREE.Mesh(crownGeo, crownMats[Math.floor(rand() * 3)]);
+    crown.position.y = 2; crown.scale.set(1, 1.25, 1); crown.rotation.y = rand() * P; g.add(crown);
+  } else {
+    const rock = new THREE.Mesh(rockGeo, rockMat); rock.position.y = 0.25; rock.rotation.set(rand(), rand(), rand()); g.add(rock);
+  }
+  g.scale.setScalar(0.7 + rand() * 0.9);
+  g.userData = { side: rand() < .5 ? -1 : 1, off: 4.5 + rand() * 15, u: -rand() * TILE };
+  scene.add(g); props.push(g);
+}
+
+// ---- arrival glow: soft lime sun on the horizon, fades in as you settle ----
+const glowCanvas = document.createElement("canvas"); glowCanvas.width = glowCanvas.height = 128;
+const gx = glowCanvas.getContext("2d"), grad = gx.createRadialGradient(64, 64, 0, 64, 64, 64);
+grad.addColorStop(0, "rgba(232,246,196,1)"); grad.addColorStop(0.35, "rgba(200,232,138,.55)"); grad.addColorStop(1, "rgba(200,232,138,0)");
+gx.fillStyle = grad; gx.fillRect(0, 0, 128, 128);
+const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map:new THREE.CanvasTexture(glowCanvas), transparent:true, opacity:0, fog:false, depthWrite:false }));
+glow.position.set(0, 7, -110); glow.scale.set(70, 70, 1); scene.add(glow);
+
+// ---- speed streaks ----
+const streaks = [];
 const streakMat = new THREE.MeshBasicMaterial({ color:"#272624", transparent:true, opacity:.35 });
 for (let i = 0; i < 80; i++) {
   const s = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 4), streakMat);
-  s.position.set((Math.random() - .5) * 16, 0.5 + Math.random() * 5, -Math.random() * 120);
+  s.position.set((rand() - .5) * 16, 0.5 + rand() * 5, -rand() * 120);
   scene.add(s); streaks.push(s);
 }
+let travel = 0;
+const wrap = (v, lo, hi) => lo + ((((v - lo) % (hi - lo)) + (hi - lo)) % (hi - lo));
+function placeWorld(k) {
+  for (const t of tiles) t.position.z = wrap(t.userData.c0 + travel, -300, 100);
+  const open = 1 + 1.8 * Math.pow(k, 3); // clearing widens near the end
+  for (const p of props) {
+    const d = p.userData, z = wrap(d.u + travel, -195, 5), x = d.side * d.off * open;
+    p.position.set(x, height(x, z - travel), z);
+  }
+}
+placeWorld(0);
 
 // ---------- breathing + speed ----------
 let t0 = 0, running = false, holding = false, brake = 0, last = 0, wasHolding = false;
@@ -232,7 +295,10 @@ function loop(now) {
   const k = 1 - speed / TOP; // 0 = rush, 1 = calm
   const move = speed * speed * 140 * dt * (REDUCED ? 0.1 : 1); // squared: much faster rush, gentle tail
 
-  for (const p of props) { p.position.z += move; if (p.position.z > 5) p.position.z -= 200; }
+  travel += move;
+  placeWorld(k);
+  glow.material.opacity = Math.pow(k, 2.5);
+  terrainMat.emissive.setRGB(.12 * k, .11 * k, .09 * k); // land lifts toward cream as you calm
   for (const s of streaks) { s.position.z += move * 2.2; if (s.position.z > 5) s.position.z -= 120; }
   streakMat.opacity = .5 * speed;
   scene.background.copy(RUSH).lerp(CALM, k); scene.fog.color.copy(scene.background);
@@ -243,7 +309,7 @@ function loop(now) {
   const phase = guide(t), c = (t - 4) % 10;
   const target = phase === "in" ? 40 + 90 * (c / 4) : phase === "out" ? 130 - 90 * ((c - 4) / 6) : 40;
   $("fill").style.width = $("fill").style.height = (holding ? Math.min(130, target + 10) : target) + "px";
-  $("cue").textContent = t > DUR - 2 ? "Here." : phase === "rush" ? "You're moving fast." :
+  $("cue").textContent = (t > DUR - 3 || (t > 10 && speed < 0.02)) ? "You're here." : phase === "rush" ? "You're moving fast." :
     phase === "in" ? "Hold, breathe in" : "Release, breathe out";
   $("kmh").textContent = Math.round(speed * 100) + " km/h";
 
