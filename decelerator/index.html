@@ -22,11 +22,40 @@
            border:1.5px solid var(--charcoal); background:var(--charcoal); color:var(--cream); }
   button.ghost { background:rgba(251,244,234,.85); color:var(--charcoal); }
   #hud { pointer-events:none; }
-  #ring { width:140px; height:140px; border-radius:50%; border:2px solid rgba(39,38,36,.55);
-          display:flex; align-items:center; justify-content:center; position:relative; }
-  #fill { position:absolute; border-radius:50%; background:rgba(200,232,138,.55);
-          border:1.5px solid var(--charcoal); width:40px; height:40px; transition:width .12s, height .12s; }
-  #cue { margin-top:18px; font-family:"Newsreader",Georgia,serif; font-size:22px; text-shadow:0 1px 8px var(--cream); }
+  /* breathing: guide ring (the pace) + your orb (your breath); match them to brake */
+  #breath { width:220px; height:220px; position:relative; display:flex; align-items:center; justify-content:center; }
+  #guide, #orb { position:absolute; inset:0; border-radius:50%; will-change:transform; }
+  #guide { border:1.5px dashed rgba(39,38,36,.5); }
+  #orb { background:radial-gradient(circle at 40% 35%, rgba(255,255,255,.75), rgba(200,232,138,.6) 55%, rgba(135,160,77,.45));
+         border:1.5px solid rgba(39,38,36,.7); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
+         transition:box-shadow .4s, border-color .4s; }
+  #breath.sync #orb { box-shadow:0 0 0 10px rgba(200,232,138,.45), 0 0 50px rgba(200,232,138,.9); border-color:var(--olive); }
+  #count { position:relative; font-family:"Newsreader",Georgia,serif; font-size:40px; color:var(--charcoal); }
+  #cue { margin-top:20px; font-family:"Newsreader",Georgia,serif; font-size:26px; text-shadow:0 1px 10px var(--cream); }
+  #syncChip { margin-top:10px; font-size:13px; font-weight:700; letter-spacing:.5px; padding:4px 12px; border-radius:999px;
+              background:var(--lime); border:1.5px solid var(--charcoal); opacity:0; transition:opacity .3s; }
+  #breath.sync ~ #syncChip { opacity:1; }
+  #hint { margin-top:14px; font-size:14px; background:rgba(251,244,234,.88); border:1px solid rgba(39,38,36,.2);
+          padding:6px 14px; border-radius:999px; }
+  kbd { font:600 12px ui-monospace,Consolas,monospace; border:1px solid #8a887f; border-bottom-width:2px; border-radius:5px; padding:1px 6px; background:#fff; }
+  /* arrival card */
+  .arrive { width:min(440px,90vw); padding:34px 32px 24px; border-radius:26px; text-align:center;
+            background:rgba(251,244,234,.78); backdrop-filter:blur(16px) saturate(1.1); -webkit-backdrop-filter:blur(16px) saturate(1.1);
+            border:1px solid rgba(39,38,36,.12); box-shadow:0 20px 60px rgba(39,38,36,.12); animation:rise .8s ease-out both; }
+  @keyframes rise { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:none; } }
+  .arrive h2 { font-size:38px; margin-bottom:4px; }
+  .arrive .stats { font-size:14px; color:#6b6a64; margin:0 0 18px; }
+  .arrive .ask { margin:0 0 4px; }
+  .arrive .choices button { background:transparent; color:var(--charcoal); font-weight:600; padding:13px 10px;
+                            transition:background .2s, opacity .3s; }
+  .arrive .choices button:hover:not(:disabled) { background:var(--lime); }
+  .arrive .choices button.picked { background:var(--lime); opacity:1; }
+  .arrive .choices button:disabled:not(.picked) { opacity:.35; cursor:default; }
+  .arrive .reply { min-height:24px; margin:16px 0 0; font-family:"Newsreader",Georgia,serif; font-size:19px; }
+  .arrive .again { background:none; border:none; color:#6b6a64; font-weight:500; text-decoration:underline; padding:8px; margin-top:4px; }
+  .arrive .foot { margin-top:18px; padding-top:14px; border-top:1px solid rgba(39,38,36,.1); font-size:13px; color:#77766f; }
+  .arrive .foot a { color:#4a4945; text-decoration:none; border-bottom:1px solid rgba(39,38,36,.3); }
+  .arrive .foot a:hover { border-color:var(--charcoal); }
   #kmh { position:fixed; left:20px; bottom:16px; font-family:"Newsreader",Georgia,serif; font-size:28px; }
   .corner { position:fixed; top:16px; z-index:5; }
   #skip { right:16px; } #sound { left:16px; }
@@ -96,21 +125,28 @@
 <button class="corner ghost hidden" id="skip">Skip</button>
 <button class="corner ghost hidden" id="sound">Sound: off</button>
 <div class="layer hidden" id="hud">
-  <div id="ring"><div id="fill"></div></div>
-  <div id="cue">Hold to breathe in</div>
+  <div id="breath"><div id="guide"></div><div id="orb"></div><div id="count"></div></div>
+  <div id="syncChip">in sync · braking</div>
+  <div id="cue">You're moving fast.</div>
+  <div id="hint">hold <kbd>space</kbd> or press and hold as the ring grows, then let go</div>
 </div>
 <div id="kmh" class="hidden"></div>
 
 <!-- arrival -->
 <div class="layer hidden" id="end">
-  <div class="cart">
+  <div class="arrive">
     <h2>You've arrived.</h2>
-    <p>Take your time. Every option is valid.</p>
+    <p class="stats" id="stats"></p>
+    <p class="ask">Your cart is still here. What feels right?</p>
     <div class="choices">
-      <button class="ghost">Continue</button><button class="ghost">Wait 24h</button>
-      <button class="ghost">Remove it</button><button class="ghost">Not sure</button>
+      <button data-r="Go ahead, at your own pace.">Continue</button>
+      <button data-r="It'll keep. See how it feels tomorrow.">Wait 24h</button>
+      <button data-r="Done. It's out of your cart.">Remove it</button>
+      <button data-r="That's okay. Not knowing is a fine place to pause.">Not sure</button>
     </div>
-    <a class="cta" href="https://www.instagram.com/cognoscene/" target="_blank" rel="noopener">Follow @cognoscene →</a>
+    <p class="reply" id="reply"></p>
+    <button class="again" onclick="location.reload()">play again</button>
+    <div class="foot">a cognoscene experiment · <a href="https://www.instagram.com/cognoscene/" target="_blank" rel="noopener">@cognoscene</a></div>
   </div>
 </div>
 
@@ -214,14 +250,18 @@ function placeWorld(k) {
 placeWorld(0);
 
 // ---------- breathing + speed ----------
-let t0 = 0, running = false, holding = false, brake = 0, last = 0, wasHolding = false;
+let t0 = 0, running = false, holding = false, brake = 0, last = 0;
+let userLvl = 0, syncT = 0, joined = false, lastPhase = "", speedNow = 1;
 const guide = t => { const c = (t - 4) % 10; return t < 4 ? "rush" : c < 4 ? "in" : "out"; };
 const base = t => t < 4 ? TOP : t >= DUR - 2 ? 0 : TOP * Math.pow(1 - (t - 4) / (DUR - 6), 1.6);
+const ease = x => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x)));
+// guide level 0..1: inhale 4s (grows), exhale 6s (shrinks): ~6 breaths/min
+const guideLvl = t => { const p = guide(t), c = (t - 4) % 10; return p === "rush" ? 0.2 : p === "in" ? ease(c / 4) : 1 - ease((c - 4) / 6); };
 
 function setHold(v) {
   if (!running) return;
-  if (wasHolding && !v && guide((performance.now() - t0) / 1000) === "out") brake = Math.min(.35, brake + .08); // exhale on cue = extra brake
-  wasHolding = holding = v;
+  holding = v;
+  if (v && !joined) { joined = true; $("hint").classList.add("hidden"); }
 }
 addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); setHold(true); } });
 addEventListener("keyup", e => { if (e.code === "Space") setHold(false); });
@@ -271,7 +311,7 @@ $("checkout").onclick = () => {
   clearTimeout(whisk); whisk = null;
   ["hud","skip","sound","kmh"].forEach(i => $(i).classList.remove("hidden"));
   renderer.domElement.classList.remove("hidden");
-  t0 = last = performance.now(); running = true; brake = 0;
+  t0 = last = performance.now(); running = true; brake = 0; userLvl = 0; syncT = 0; joined = false;
   if (audio) audio.master.gain.value = 0;
   requestAnimationFrame(loop);
 };
@@ -279,19 +319,39 @@ function finish() {
   running = false;
   if (audio) audio.master.gain.setTargetAtTime(0, audio.ctx.currentTime, .3);
   ["hud","skip","sound","kmh"].forEach(i => $(i).classList.add("hidden"));
+  const t = (performance.now() - t0) / 1000;
+  $("stats").textContent = t < DUR - 0.5
+    ? `You skipped at ${Math.round(speedNow * 100)} km/h. That's fine too.`
+    : `100 → 0 km/h in 30 seconds` + (syncT > 0.5 ? ` · in sync with your breath for ${Math.round(syncT)}s` : "");
   $("end").classList.remove("hidden");
   $("q").classList.remove("hidden");
 }
 $("skip").onclick = finish;
 document.querySelectorAll("#end .choices button").forEach(b => b.onclick = () => {
-  b.textContent = "✓ " + b.textContent; document.querySelectorAll("#end .choices button").forEach(x => x.disabled = true);
+  document.querySelectorAll("#end .choices button").forEach(x => x.disabled = true);
+  b.classList.add("picked"); $("reply").textContent = b.dataset.r;
 });
 
 function loop(now) {
   if (!running) return;
   const t = (now - t0) / 1000, dt = Math.min(.05, (now - last) / 1000); last = now;
   if (t >= DUR) return finish();
+  // --- breathing: your orb rises while you hold, falls when you let go, at the guide's pace ---
+  const phase = guide(t), c = (t - 4) % 10, g = guideLvl(t);
+  userLvl = Math.min(1, Math.max(0, userLvl + (holding ? dt / 4 : -dt / 6)));
+  const shown = joined ? userLvl : g;              // never joined? the orb just breathes for you
+  const inSync = joined && phase !== "rush" && Math.abs(userLvl - g) < 0.2;
+  if (inSync) syncT += dt;
+  brake = Math.min(0.35, syncT * 0.03);           // breathing in sync brakes harder; never a penalty
+  if (phase !== lastPhase && lastPhase && navigator.vibrate && navigator.userActivation?.hasBeenActive) navigator.vibrate(25); // gentle tick on phones
+  lastPhase = phase;
+  $("guide").style.transform = `scale(${0.42 + 0.58 * g})`;
+  $("orb").style.transform = `scale(${0.42 + 0.58 * shown})`;
+  $("breath").classList.toggle("sync", inSync);
+  $("count").textContent = phase === "rush" ? "" : String(Math.ceil(phase === "in" ? 4 - c : 10 - c));
+
   const speed = Math.max(0, base(t) * (1 - brake * Math.min(1, (t - 4) / 6)));
+  speedNow = speed;
   const k = 1 - speed / TOP; // 0 = rush, 1 = calm
   const move = speed * speed * 140 * dt * (REDUCED ? 0.1 : 1); // squared: much faster rush, gentle tail
 
@@ -306,18 +366,17 @@ function loop(now) {
   camera.fov = REDUCED ? 70 : 112 - 52 * k; camera.updateProjectionMatrix();
   camera.position.y = 1.6 + (REDUCED ? 0 : Math.sin(t * (6 + 10 * speed)) * 0.08 * speed);
 
-  const phase = guide(t), c = (t - 4) % 10;
-  const target = phase === "in" ? 40 + 90 * (c / 4) : phase === "out" ? 130 - 90 * ((c - 4) / 6) : 40;
-  $("fill").style.width = $("fill").style.height = (holding ? Math.min(130, target + 10) : target) + "px";
-  $("cue").textContent = (t > DUR - 3 || (t > 10 && speed < 0.02)) ? "You're here." : phase === "rush" ? "You're moving fast." :
-    phase === "in" ? "Hold, breathe in" : "Release, breathe out";
+  const here = t > DUR - 3 || (t > 10 && speed < 0.02);
+  $("cue").textContent = here ? "You're here." : phase === "rush" ? "You're moving fast." :
+    phase === "in" ? "breathe in" : "and slowly out";
+  if (here) $("count").textContent = "";
   $("kmh").textContent = Math.round(speed * 100) + " km/h";
 
   if (audio) {
     const at = audio.ctx.currentTime;
     audio.wind.gain.setTargetAtTime(0.9 * speed + 0.05, at, .1);
     audio.lp.frequency.setTargetAtTime(300 + 1500 * speed, at, .1); // bright rush -> warm calm
-    audio.hum.gain.setTargetAtTime(holding ? 0.06 : 0.015, at, .2);
+    audio.hum.gain.setTargetAtTime(0.012 + 0.05 * shown, at, .15); // breath tone follows the orb
   }
   renderer.render(scene, camera);
   requestAnimationFrame(loop);
