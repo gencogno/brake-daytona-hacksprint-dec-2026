@@ -17,6 +17,27 @@ LOCK = threading.Lock()
 _daytona = None
 
 
+class _InSandbox:
+    """When this server is itself hosted in a Daytona sandbox (HOSTED_IN_DAYTONA=1), restricted
+    sandbox networking blocks creating nested sandboxes, so puzzles run right here, inside the
+    hosting Daytona sandbox, in a separate time-limited Python process."""
+    id = os.getenv("DAYTONA_SANDBOX_ID", "hosting-sandbox")
+
+    class process:
+        @staticmethod
+        def code_run(code):
+            import subprocess, sys, types
+            try:
+                r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=10)
+                out = r.stdout if r.returncode == 0 else (r.stdout + r.stderr)
+            except subprocess.TimeoutExpired:
+                out = "Error: timeout"
+            return types.SimpleNamespace(result=out)
+
+
+HOSTED = os.getenv("HOSTED_IN_DAYTONA") == "1"
+
+
 def daytona():
     global _daytona
     if _daytona is None:
@@ -43,6 +64,8 @@ def safe_puzzle(s):
 
 
 def finish(s):
+    if s.get("sandbox") and HOSTED:
+        s["sandbox"] = None
     if s.get("sandbox"):
         try:
             daytona().v0.delete(s["sandbox"])
@@ -53,7 +76,7 @@ def finish(s):
 
 def api_start(body):
     impulse = (body.get("impulse") or "").strip()[:200] or "something in my cart"
-    sandbox = daytona().v0.create()
+    sandbox = _InSandbox() if HOSTED else daytona().v0.create()
     sid = uuid.uuid4().hex
     s = {"impulse": impulse, "speed": game.START_SPEED, "round": 0, "history": [], "sandbox": sandbox}
     s["question"] = game.challenge(impulse, [], 0)
@@ -132,6 +155,12 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     if not game.env("DAYTONA_API_KEY"):
         raise SystemExit("Set DAYTONA_API_KEY in .env first.")
+    if game.NOSANA_ON:  # some hosts (e.g. restricted Daytona tiers) block outbound AI calls
+        try:
+            game.ask_ai("Reply OK.", "ping")
+        except Exception as e:
+            print(f"Nosana unreachable ({type(e).__name__}); using offline questions/puzzles.")
+            game.NOSANA_ON = False
     port = int(os.getenv("PORT", "8000"))
     print(f"BRAKE running: http://localhost:{port}   (AI: {'Nosana ' + game.env('NOSANA_MODEL') if game.NOSANA_ON else 'offline'})")
     srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
