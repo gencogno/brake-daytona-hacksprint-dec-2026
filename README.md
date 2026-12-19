@@ -4,7 +4,10 @@
 
 **https://8000-78281e2f-7289-4360-adf0-d93668421571.daytonaproxy01.net**
 
-It runs in a public Daytona sandbox, so no login is needed. The hosted demo uses built-in questions, because the sandbox's network tier blocks outbound AI calls; the full Nosana AI version runs locally (see below). If the link is down, launch your own copy in about 1 minute with `python deploy_daytona.py` (needs a Daytona API key).
+**New: 3D Decelerator prototype:** https://8001-78281e2f-7289-4360-adf0-d93668421571.daytonaproxy01.net
+Click Checkout and you're pulled into a 30-second first-person run that slows as you breathe. Hold space (or press and hold the screen) to breathe in; release on the cue to breathe out and brake harder. Skip is always available. Sound is off by default (toggle at top left). Reduced-motion users get a calmer camera. Source: `decelerator/index.html`.
+
+The BRAKE game runs in a public Daytona sandbox, so no login is needed. The hosted demo uses built-in questions, because the sandbox's network tier blocks outbound AI calls; the full Nosana AI version runs locally (see below). If the link is down, launch your own copy in about 1 minute with `python deploy_daytona.py` (needs a Daytona API key).
 
 Built at **Daytona HackSprint Singapore: End of Year Hack** (19 Dec 2026) by the team behind [Cognoscene](https://www.instagram.com/cognoscene/).
 

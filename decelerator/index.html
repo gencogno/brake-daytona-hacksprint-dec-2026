@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Decelerator (prototype): 30 seconds to slow down</title>
+<style>
+  :root { --cream:#FBF4EA; --charcoal:#272624; --lime:#C8E88A; --olive:#87A04D; --mist:#EBEBEB; }
+  html,body { margin:0; height:100%; overflow:hidden; background:var(--cream); color:var(--charcoal);
+              font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; user-select:none; }
+  canvas { display:block; }
+  .layer { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; flex-direction:column; }
+  .hidden { display:none !important; }
+  h1,h2 { font-family:Georgia,"Times New Roman",serif; font-weight:500; margin:0 0 8px; }
+  .cart { background:#fff; border:1px solid var(--mist); border-radius:18px; padding:26px; width:min(380px,88vw); }
+  .row { display:flex; justify-content:space-between; margin:6px 0; }
+  button { font:inherit; font-weight:600; cursor:pointer; border-radius:999px; padding:12px 22px;
+           border:1.5px solid var(--charcoal); background:var(--charcoal); color:var(--cream); }
+  button.ghost { background:rgba(251,244,234,.85); color:var(--charcoal); }
+  #hud { pointer-events:none; }
+  #ring { width:140px; height:140px; border-radius:50%; border:2px solid rgba(39,38,36,.55);
+          display:flex; align-items:center; justify-content:center; position:relative; }
+  #fill { position:absolute; border-radius:50%; background:rgba(200,232,138,.55);
+          border:1.5px solid var(--charcoal); width:40px; height:40px; transition:width .12s, height .12s; }
+  #cue { margin-top:18px; font-family:Georgia,serif; font-size:22px; text-shadow:0 1px 8px var(--cream); }
+  #kmh { position:fixed; left:20px; bottom:16px; font-family:Georgia,serif; font-size:28px; }
+  .corner { position:fixed; top:16px; z-index:5; }
+  #skip { right:16px; } #sound { left:16px; }
+  .choices { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:16px; }
+  a.cta { display:block; text-align:center; margin-top:16px; color:var(--charcoal); font-weight:700; }
+</style>
+</head>
+<body>
+<!-- mock checkout -->
+<div class="layer" id="shop">
+  <div class="cart">
+    <h2>Your cart</h2>
+    <div class="row"><span>Wireless headphones</span><b>$299</b></div>
+    <div class="row"><span>Shipping</span><span>Free</span></div>
+    <hr style="border:none;border-top:1px solid var(--mist)">
+    <div class="row"><b>Total</b><b>$299</b></div>
+    <button id="checkout" style="width:100%;margin-top:14px">Checkout</button>
+    <p style="font-size:13px;color:#666;margin:12px 0 0">Prototype: a 30-second decelerator plays before checkout. Hold space / press and hold the screen to breathe in, release to breathe out.</p>
+  </div>
+</div>
+
+<!-- game HUD -->
+<button class="corner ghost hidden" id="skip">Skip</button>
+<button class="corner ghost hidden" id="sound">Sound: off</button>
+<div class="layer hidden" id="hud">
+  <div id="ring"><div id="fill"></div></div>
+  <div id="cue">Hold to breathe in</div>
+</div>
+<div id="kmh" class="hidden"></div>
+
+<!-- arrival -->
+<div class="layer hidden" id="end">
+  <div class="cart">
+    <h2>You've arrived.</h2>
+    <p>Take your time. Every option is valid.</p>
+    <div class="choices">
+      <button class="ghost">Continue</button><button class="ghost">Wait 24h</button>
+      <button class="ghost">Remove it</button><button class="ghost">Not sure</button>
+    </div>
+    <a class="cta" href="https://www.instagram.com/cognoscene/" target="_blank" rel="noopener">Follow @cognoscene →</a>
+  </div>
+</div>
+
+<script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }</script>
+<script type="module">
+import * as THREE from "three";
+const $ = id => document.getElementById(id);
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const DUR = 30, TOP = 1.0;
+
+// ---------- scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.domElement.classList.add("hidden");
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const RUSH = new THREE.Color("#B9E07A"), CALM = new THREE.Color("#FBF4EA");
+scene.fog = new THREE.Fog(RUSH.clone(), 10, 120);
+scene.background = RUSH.clone();
+const camera = new THREE.PerspectiveCamera(100, innerWidth / innerHeight, 0.1, 300);
+camera.position.set(0, 1.6, 0);
+scene.add(new THREE.HemisphereLight("#FBF4EA", "#87A04D", 1.4));
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 400), new THREE.MeshLambertMaterial({ color:"#ACABA2" }));
+ground.rotation.x = -Math.PI / 2; ground.position.z = -150; scene.add(ground);
+const path = new THREE.Mesh(new THREE.PlaneGeometry(3, 400), new THREE.MeshLambertMaterial({ color:"#EBEBEB" }));
+path.rotation.x = -Math.PI / 2; path.position.set(0, 0.01, -150); scene.add(path);
+
+// passing pillars (stone/olive low-poly cones) + speed streaks
+const props = [], streaks = [];
+const coneGeo = new THREE.ConeGeometry(0.8, 4, 5), coneMat = new THREE.MeshLambertMaterial({ color:"#87A04D", flatShading:true });
+for (let i = 0; i < 60; i++) {
+  const m = new THREE.Mesh(coneGeo, coneMat);
+  m.position.set((Math.random() < .5 ? -1 : 1) * (3 + Math.random() * 14), 2, -Math.random() * 200);
+  m.scale.setScalar(0.6 + Math.random()); scene.add(m); props.push(m);
+}
+const streakMat = new THREE.MeshBasicMaterial({ color:"#272624", transparent:true, opacity:.35 });
+for (let i = 0; i < 80; i++) {
+  const s = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 4), streakMat);
+  s.position.set((Math.random() - .5) * 16, 0.5 + Math.random() * 5, -Math.random() * 120);
+  scene.add(s); streaks.push(s);
+}
+
+// ---------- breathing + speed ----------
+let t0 = 0, running = false, holding = false, brake = 0, last = 0, wasHolding = false;
+const guide = t => { const c = (t - 4) % 10; return t < 4 ? "rush" : c < 4 ? "in" : "out"; };
+const base = t => t < 4 ? TOP : t >= DUR - 2 ? 0 : TOP * Math.pow(1 - (t - 4) / (DUR - 6), 1.6);
+
+function setHold(v) {
+  if (!running) return;
+  if (wasHolding && !v && guide((performance.now() - t0) / 1000) === "out") brake = Math.min(.35, brake + .08); // exhale on cue = extra brake
+  wasHolding = holding = v;
+}
+addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); setHold(true); } });
+addEventListener("keyup", e => { if (e.code === "Space") setHold(false); });
+addEventListener("pointerdown", e => { if (e.target.tagName !== "BUTTON") setHold(true); });
+addEventListener("pointerup", () => setHold(false));
+
+// ---------- sound: off by default; HPF 40 Hz, low-pass closes with speed, limiter ----------
+let audio = null;
+function initAudio() {
+  const ctx = new AudioContext();
+  const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+  let b = 0; for (let i = 0; i < len; i++) { b = (b + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = b * 3.5; } // brown-ish noise
+  const noise = ctx.createBufferSource(); noise.buffer = buf; noise.loop = true;
+  const hp = new BiquadFilterNode(ctx, { type:"highpass", frequency:40 });
+  const lp = new BiquadFilterNode(ctx, { type:"lowpass", frequency:1800 });
+  const wind = new GainNode(ctx, { gain:0 });
+  const hum = new GainNode(ctx, { gain:0 });
+  [110, 165].forEach(f => { const o = new OscillatorNode(ctx, { frequency:f }); o.connect(hum); o.start(); });
+  const limiter = new DynamicsCompressorNode(ctx, { threshold:-6, knee:0, ratio:20, attack:.003, release:.1 });
+  const master = new GainNode(ctx, { gain:0.5 });
+  noise.connect(hp).connect(lp).connect(wind).connect(limiter);
+  hum.connect(limiter); limiter.connect(master).connect(ctx.destination); noise.start();
+  return { ctx, lp, wind, hum, master };
+}
+$("sound").onclick = () => {
+  if (!audio) audio = initAudio();
+  const on = audio.master.gain.value === 0;
+  audio.master.gain.setTargetAtTime(on ? 0.5 : 0, audio.ctx.currentTime, .05);
+  $("sound").textContent = "Sound: " + (on ? "on" : "off");
+};
+
+// ---------- flow ----------
+$("checkout").onclick = () => {
+  ["shop"].forEach(i => $(i).classList.add("hidden"));
+  ["hud","skip","sound","kmh"].forEach(i => $(i).classList.remove("hidden"));
+  renderer.domElement.classList.remove("hidden");
+  t0 = last = performance.now(); running = true; brake = 0;
+  if (audio) audio.master.gain.value = 0;
+  requestAnimationFrame(loop);
+};
+function finish() {
+  running = false;
+  if (audio) audio.master.gain.setTargetAtTime(0, audio.ctx.currentTime, .3);
+  ["hud","skip","sound","kmh"].forEach(i => $(i).classList.add("hidden"));
+  $("end").classList.remove("hidden");
+}
+$("skip").onclick = finish;
+document.querySelectorAll("#end .choices button").forEach(b => b.onclick = () => {
+  b.textContent = "✓ " + b.textContent; document.querySelectorAll("#end .choices button").forEach(x => x.disabled = true);
+});
+
+function loop(now) {
+  if (!running) return;
+  const t = (now - t0) / 1000, dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (t >= DUR) return finish();
+  const speed = Math.max(0, base(t) * (1 - brake * Math.min(1, (t - 4) / 6)));
+  const k = 1 - speed / TOP; // 0 = rush, 1 = calm
+  const move = speed * 60 * dt * (REDUCED ? 0.15 : 1);
+
+  for (const p of props) { p.position.z += move; if (p.position.z > 5) p.position.z -= 200; }
+  for (const s of streaks) { s.position.z += move * 1.6; if (s.position.z > 5) s.position.z -= 120; }
+  streakMat.opacity = .35 * speed;
+  scene.background.copy(RUSH).lerp(CALM, k); scene.fog.color.copy(scene.background);
+  scene.fog.far = 120 - 85 * k;
+  camera.fov = REDUCED ? 70 : 100 - 40 * k; camera.updateProjectionMatrix();
+  camera.position.y = 1.6 + (REDUCED ? 0 : Math.sin(t * (6 + 10 * speed)) * 0.08 * speed);
+
+  const phase = guide(t), c = (t - 4) % 10;
+  const target = phase === "in" ? 40 + 90 * (c / 4) : phase === "out" ? 130 - 90 * ((c - 4) / 6) : 40;
+  $("fill").style.width = $("fill").style.height = (holding ? Math.min(130, target + 10) : target) + "px";
+  $("cue").textContent = t > DUR - 2 ? "Here." : phase === "rush" ? "You're moving fast." :
+    phase === "in" ? "Hold, breathe in" : "Release, breathe out";
+  $("kmh").textContent = Math.round(speed * 100) + " km/h";
+
+  if (audio) {
+    const at = audio.ctx.currentTime;
+    audio.wind.gain.setTargetAtTime(0.9 * speed + 0.05, at, .1);
+    audio.lp.frequency.setTargetAtTime(300 + 1500 * speed, at, .1); // bright rush -> warm calm
+    audio.hum.gain.setTargetAtTime(holding ? 0.06 : 0.015, at, .2);
+  }
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
