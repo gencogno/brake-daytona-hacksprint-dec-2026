@@ -87,15 +87,15 @@
   /* VFX: tunnel vignette (strength follows speed) + checkout transport */
   #vignette { position:fixed; inset:0; pointer-events:none; z-index:2; opacity:0;
               background:radial-gradient(ellipse at 50% 52%, rgba(39,38,36,0) 42%, rgba(39,38,36,.5) 100%); }
-  #shop.warp { animation:warpOut .9s cubic-bezier(.6,0,.9,.4) forwards; }
-  @keyframes warpOut { to { transform:scale(2.4); filter:blur(14px); opacity:0; } }
-  canvas.warpIn { animation:warpIn 1.1s cubic-bezier(.2,.7,.2,1) both; }
-  @keyframes warpIn { from { clip-path:circle(0% at 50% 50%); filter:brightness(1.6); }
-                      to { clip-path:circle(150% at 50% 50%); filter:none; } }
-  @media (prefers-reduced-motion: reduce) { #shop.warp, canvas.warpIn { animation:fadeOnly .6s both; } }
-  @keyframes fadeOnly { from { opacity:0; } to { opacity:1; } }
-  #shop.warp.calm { animation:fadeAway .5s forwards; } @keyframes fadeAway { to { opacity:0; } }
-  canvas.warpIn.calm { animation:fadeOnly .6s both; }
+  #shop.warp { pointer-events:none; animation:fadeAway .78s ease-in forwards; }
+  #shop.warp:not(.calm) .cart {animation:passCart .78s cubic-bezier(.48,.02,.8,.5) forwards}
+  @keyframes passCart {to{transform:scale(1.86);filter:blur(7px)}}
+  @keyframes fadeAway { to {opacity:0} }
+  @keyframes fadeOnly {from{opacity:0}to{opacity:1}}
+  canvas.warpIn {animation:fadeOnly .8s ease-out both}
+  #hud {animation:fadeOnly .45s .42s both;z-index:3}
+  #kmh {z-index:3;text-shadow:0 1px 6px #fff9db}
+  #shop.warp.calm, canvas.warpIn.calm {animation-duration:.48s}
   /* quality: visible focus, calmer-motion toggle, debug readout */
   button:focus-visible, a:focus-visible { outline:3px solid var(--olive); outline-offset:3px; }
   #calmToggle { background:none; color:#4a4945; border:1px solid rgba(39,38,36,.25); font-size:12px; padding:6px 14px; margin-top:14px; animation:none; }
@@ -270,7 +270,7 @@ function valleySection(start) {
   for(let side of [-1,1]){
     for(let i=0;i<25;i++){
       const d=start+(i+.15+rand()*.7)*SECTION/25;
-      const margin=smooth(260,1150,d);
+      const margin=smooth(150,465,d);
       const x=side*(3.4+margin*3.35+(i%2 ? 4+rand()*13 : rand()*3.2));
       const y=height(x,d), z=start-d, size=.68+rand()*.85, a=rand()*P;
       if(rand()<.22){
@@ -373,20 +373,77 @@ function lightValley(k){
   terrainMat.emissive.setRGB(.095*k,.072*k,.021*k);
 }
 
-// ---- speed streaks ----
-// soft cream wind streaks: fade at both ends, stretch with speed, keep clear of the centre (breath orb)
-const streaks = [];
-const sc = document.createElement("canvas"); sc.width = 4; sc.height = 128;
-const sg = sc.getContext("2d"), sgr = sg.createLinearGradient(0, 0, 0, 128);
-sgr.addColorStop(0, "rgba(255,253,246,0)"); sgr.addColorStop(0.5, "rgba(255,253,246,1)"); sgr.addColorStop(1, "rgba(255,253,246,0)");
-sg.fillStyle = sgr; sg.fillRect(0, 0, 4, 128);
-const streakGeo = new THREE.PlaneGeometry(0.05, 6); streakGeo.rotateX(-Math.PI / 2);
-const streakMat = new THREE.MeshBasicMaterial({ map:new THREE.CanvasTexture(sc), transparent:true, opacity:.6,
-  depthWrite:false, side:THREE.DoubleSide, fog:false });
-for (let i = 0; i < 90; i++) {
-  const s = new THREE.Mesh(streakGeo, streakMat), side = rand() < .5 ? -1 : 1;
-  s.position.set(side * (1.6 + rand() * 9), 0.3 + rand() * 4.5, -rand() * 120);
-  scene.add(s); streaks.push(s);
+// One batch of wind ribbons and one of pollen. Each quad is projected
+// outwards from the vanishing point using distance travelled, not frame count.
+const air = {distanceRun:{value:0}, velocity:{value:1}, aspect:{value:1}, time:{value:0}};
+function drift(count, pollen) {
+  const geo = new THREE.InstancedBufferGeometry();
+  const quad = new THREE.PlaneGeometry(1,1);
+  geo.setIndex(quad.index);geo.setAttribute("position",quad.attributes.position);geo.setAttribute("uv",quad.attributes.uv);
+  const seeds = new Float32Array(count*4);
+  for (let i=0;i<seeds.length;i++) seeds[i]=rand();
+  geo.setAttribute("seed",new THREE.InstancedBufferAttribute(seeds,4));
+  geo.instanceCount=count;
+  const material=new THREE.ShaderMaterial({
+    uniforms:air,defines:{POLLEN:pollen?1:0},transparent:true,depthWrite:false,depthTest:false,
+    vertexShader:`
+      attribute vec4 seed;
+      uniform float velocity, distanceRun, aspect, time;
+      varying vec2 local;
+      varying float alpha;
+      void main(){
+        local=uv;
+        float a=6.2831853*seed.x;
+        vec2 dir=vec2(cos(a),sin(a));
+        float speed=velocity;
+        #if POLLEN
+          float age=fract(seed.y+distanceRun*.006);
+          float radius=.32+age*1.7;
+          vec2 p=dir*radius+vec2(.03*sin(time*.67+seed.w*32.),.06*sin(time*.52+a*3.));
+          p+=position.xy*(.009+.021*seed.z);
+          alpha=(1.-smoothstep(.18,.82,speed))*.83;
+        #else
+          float age=fract(seed.y+distanceRun*(.012+.011*seed.w));
+          float radius=.37+age*age*1.85;
+          float len=(.14+.85*seed.z)*speed*speed*(.42+.8*age);
+          vec2 p=dir*(radius+uv.y*len)+vec2(dir.y,-dir.x)*position.x*(.002+.004*seed.w);
+          alpha=smoothstep(.08,.95,speed)*.82;
+        #endif
+        alpha*=smoothstep(0.,.24,age)*(1.-smoothstep(.73,1.,age));
+        gl_Position=vec4(p.x/aspect,p.y,0.,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 local;
+      varying float alpha;
+      void main(){
+        #if POLLEN
+          float r=length(local-.5);
+          float mask=1.-smoothstep(.035,.19,r)+.18*(1.-smoothstep(.08,.5,r));
+        #else
+          float mask=sin(local.y*3.141593)*(1.-smoothstep(.05,.5,abs(local.x-.5)));
+        #endif
+        gl_FragColor=vec4(1.,.988,.856,alpha*mask);
+      }`
+  });
+  const layer=new THREE.Mesh(geo,material);
+  layer.frustumCulled=false;
+  layer.renderOrder=pollen?7:6;
+  scene.add(layer);
+  return layer;
+}
+const wind=drift(82,false), pollen=drift(170,true);
+let stride=0;
+function updateMotion(t,dt,speed){
+  const rush=smooth(0,1,speed);
+  air.distanceRun.value=travel;air.velocity.value=speed;
+  air.aspect.value=camera.aspect;air.time.value=t;
+  wind.visible=!REDUCED && speed>.08;
+  pollen.visible=!REDUCED && speed<.82;
+  $("vignette").style.opacity=REDUCED?0:.54*rush;
+  stride+=dt*(6+speed*7);
+  camera.fov=REDUCED?70:60+38*rush;
+  camera.position.y=1.6+(REDUCED?0:Math.sin(stride)*.044*speed);
+  camera.updateProjectionMatrix();
 }
 let travel = 0;
 function placeWorld() {
@@ -509,7 +566,12 @@ $("checkout").onclick = () => {
   const shop = $("shop"), cv = renderer.domElement;
   shop.classList.toggle("calm", REDUCED); cv.classList.toggle("calm", REDUCED);
   shop.classList.add("warp"); cv.classList.remove("hidden"); cv.classList.add("warpIn");
-  setTimeout(() => { shop.classList.add("hidden"); shop.classList.remove("warp"); }, 900);
+  shop.inert=true;
+  shop.addEventListener("animationend",function closeCart(e){
+    if(e.target!==shop)return;
+    shop.classList.add("hidden");shop.classList.remove("warp");
+    shop.removeEventListener("animationend",closeCart);
+  });
   ["hud","skip","sound","kmh"].forEach(i => $(i).classList.remove("hidden"));
   document.body.style.touchAction = "none";
   t0 = last = performance.now(); running = true; brake = 0; userLvl = 0; syncT = 0; joined = false;
@@ -518,6 +580,8 @@ $("checkout").onclick = () => {
 function finish() {
   if (!running) return;
   running = false;
+  $("shop").classList.add("hidden");
+  renderer.domElement.classList.remove("warpIn");
   document.body.style.touchAction = "";
   $("vignette").style.opacity = 0;
   if (audio) audio.master.gain.setTargetAtTime(0, audio.ctx.currentTime, .3);
@@ -556,17 +620,13 @@ function loop(now) {
   const speed = Math.max(0, base(t) * (1 - brake * Math.min(1, (t - 4) / 6)));
   speedNow = speed;
   const k = 1 - speed / TOP; // 0 = rush, 1 = calm
-  const move = speed * speed * 140 * dt * (REDUCED ? 0.1 : 1); // squared: much faster rush, gentle tail
-
-  travel += move;
+  // Calibrate near-field travel separately from the indicated speed.
+  // Integrate the same velocity for terrain, road texture and wind.
+  travel += REDUCED ? 0 : speed*(28+20*speed)*dt;
   placeWorld();
   lightValley(k);
-  const stretch = 0.4 + 2.2 * speed * speed;      // streaks lengthen with speed, shrink to dots as you settle
-  for (const s of streaks) { s.position.z += move * 2.2; if (s.position.z > 5) s.position.z -= 120; s.scale.z = stretch; }
-  streakMat.opacity = REDUCED ? 0 : .7 * speed;
-  $("vignette").style.opacity = REDUCED ? 0.1 * speed : 0.15 + 0.5 * speed; // tunnel vision opens as you calm
-  camera.fov = REDUCED ? 70 : 112 - 52 * k; camera.updateProjectionMatrix();
-  camera.position.y = 1.6 + (REDUCED ? 0 : Math.sin(t * (6 + 10 * speed)) * 0.08 * speed);
+  updateMotion(t,dt,speed);
+
 
   const here = t > DUR - 3 || (t > 10 && speed < 0.02);
   const cue = here ? "You're here." : phase === "rush" ? "You're moving fast." : phase === "in" ? "breathe in" : "and slowly out";
