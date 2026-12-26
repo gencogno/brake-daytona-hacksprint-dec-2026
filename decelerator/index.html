@@ -21,20 +21,23 @@
   button { font:inherit; font-weight:600; cursor:pointer; border-radius:999px; padding:12px 22px;
            border:1.5px solid var(--charcoal); background:var(--charcoal); color:var(--cream); }
   button.ghost { background:rgba(251,244,234,.85); color:var(--charcoal); }
-  #hud { pointer-events:none; }
+  #hud { pointer-events:none;overflow:hidden; }
   /* breathing: guide ring (the pace) + your orb (your breath); match them to brake */
-  #breath { width:220px; height:220px; position:relative; display:flex; align-items:center; justify-content:center; }
-  #guide, #orb { position:absolute; inset:0; border-radius:50%; will-change:transform; }
-  #guide { border:1.5px dashed rgba(39,38,36,.5); }
-  #orb { background:radial-gradient(circle at 40% 35%, rgba(255,255,255,.75), rgba(200,232,138,.6) 55%, rgba(135,160,77,.45));
-         border:1.5px solid rgba(39,38,36,.7); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
-         transition:box-shadow .4s, border-color .4s; }
-  #breath.sync #orb { box-shadow:0 0 0 10px rgba(200,232,138,.45), 0 0 50px rgba(200,232,138,.9); border-color:var(--olive); }
+  #breath {width:min(220px,42vh,60vw);aspect-ratio:1;position:relative;display:grid;place-items:center;isolation:isolate}
+  #breath > div:not(#count){position:absolute;inset:0;border-radius:50%;pointer-events:none}
+  #ripple {opacity:0;background:radial-gradient(closest-side,transparent 69%,#f4ffce24 89%,#ffffdc55 96%,#ffffedc7 98%,transparent);will-change:transform,opacity}
+  #gather {background:radial-gradient(closest-side,#e4ff91a1 45%,transparent);opacity:0}
+  #orb {background:radial-gradient(ellipse at 35% 23%,#fffef6ec,#f5ffce91 30%,#c8e88abf 67%,#8ca747b8);
+        border:1.5px solid #40502abe;box-shadow:inset 0 0 18px #ffffebdc,0 0 0 5px #e6f8b449;
+        backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+  #orb::before {content:"";position:absolute;inset:5%;border-radius:50%;border-top:2px solid #ffffffbc;transform:rotate(-23deg)}
+  #guide {border:2px dashed #344124b5;box-shadow:0 0 0 1px #fffbe8a6}
+  #breath.pressing #orb {border-color:#354315;box-shadow:inset 0 0 25px #faffc7,0 0 0 6px #efffb975,0 0 36px #d4fa63ce}
+  #breath.resting {opacity:0;transition:opacity .75s}
+
   #count { position:relative; font-family:"Newsreader",Georgia,serif; font-size:40px; color:var(--charcoal); }
   #cue { margin-top:20px; font-family:"Newsreader",Georgia,serif; font-size:26px; text-shadow:0 1px 10px var(--cream); }
-  #syncChip { margin-top:10px; font-size:13px; font-weight:700; letter-spacing:.5px; padding:4px 12px; border-radius:999px;
-              background:var(--lime); border:1.5px solid var(--charcoal); opacity:0; transition:opacity .3s; }
-  #breath.sync ~ #syncChip { opacity:1; }
+
   #hint { margin-top:14px; font-size:14px; background:rgba(251,244,234,.88); border:1px solid rgba(39,38,36,.2);
           padding:6px 14px; border-radius:999px; }
   kbd { font:600 12px ui-monospace,Consolas,monospace; border:1px solid #8a887f; border-bottom-width:2px; border-radius:5px; padding:1px 6px; background:#fff; }
@@ -106,7 +109,7 @@
   body, button, input, kbd { font-family:"Be Vietnam Pro",system-ui,sans-serif; letter-spacing:-0.03em; }
   h1, h2, #cue, #count, #kmh, .arrive .reply, #note b.slow { font-family:"Newsreader","Times New Roman",Times,serif; font-weight:500; letter-spacing:-0.05em; line-height:1.1; }
   button { font-weight:800; letter-spacing:-0.06em; }
-  .eyebrow, #hint, .small, .stats, .foot, #syncChip { font-size:12px !important; letter-spacing:-0.01em !important; }
+  .eyebrow, #hint, .small, .stats, .foot { font-size:12px !important; letter-spacing:-0.01em !important; }
   #cue { text-shadow:none; background:rgba(251,244,234,.7); padding:4px 16px; border-radius:999px; }
 </style>
 </head>
@@ -152,8 +155,10 @@
 <button class="corner ghost hidden" id="skip">Skip</button>
 <button class="corner ghost hidden" id="sound">Sound: off</button>
 <div class="layer hidden" id="hud">
-  <div id="breath"><div id="guide"></div><div id="orb"></div><div id="count"></div></div>
-  <div id="syncChip">in sync · braking</div>
+  <div id="breath" aria-hidden="true">
+    <div id="ripple"></div><div id="gather"></div>
+    <div id="orb"></div><div id="guide"></div><div id="count"></div>
+  </div>
   <div id="cue" aria-live="polite">You're moving fast.</div>
   <div id="hint">hold <kbd>space</kbd> or press and hold as the ring grows, then let go</div>
 </div>
@@ -219,7 +224,7 @@ let seed = 20261219;
 const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
 
 // Fixed world coordinates keep the grove, road and foliage registered.
-// The no-input run covers 1,360 units. Build beyond the far fog plane.
+// Keep the route longer than the maximum run plus the far fog plane.
 const P = Math.PI * 2, SECTION = 96, route = [];
 const smooth = (a,b,x) => {const t=THREE.MathUtils.clamp((x-a)/(b-a),0,1); return t*t*(3-2*t)};
 function height(x,d) {
@@ -465,15 +470,44 @@ const ease = x => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x)));
 // guide level 0..1: inhale 4s (grows), exhale 6s (shrinks): ~6 breaths/min
 const guideLvl = t => { const p = guide(t), c = (t - 4) % 10; return p === "rush" ? 0.2 : p === "in" ? ease(c / 4) : 1 - ease((c - 4) / 6); };
 
+// A pulse marks the guide's exhale. It never indicates measured respiration.
+function showBreath(t,phase,c,g,shown,here){
+  const level=phase==="rush" ? .2*(1-smooth(2.8,4,t)) : g;
+  const radius=.42+.58*level;
+  const target=joined ? shown : level;
+  $("guide").style.transform="scale("+(radius+.085)+")";
+  $("orb").style.transform="scale("+(.42+.58*target)+")";
+  $("breath").classList.toggle("pressing",holding);
+  $("breath").classList.toggle("resting",here);
+  $("gather").style.opacity=level*.86;
+  $("gather").style.transform="scale("+(radius*1.62)+")";
+  const pulse=$("ripple");
+  const age=phase==="out"&&!here&&!REDUCED ? (c-4)/2.05 : -1;
+  if(age>=0 && age<1){
+    const spread=1-(1-age)**3;
+    pulse.style.transform="scale("+(1.085+spread*innerWidth/165)+")";
+    pulse.style.opacity=smooth(0,.085,age)*(1-smooth(.18,.95,age));
+  }else pulse.style.opacity=0;
+  const n=here||phase==="rush"?"":String(Math.ceil(phase==="in"?4-c:10-c));
+  if($("count").textContent!==n)$("count").textContent=n;
+  $("hint").style.visibility=here?"hidden":"visible";
+  const action=phase==="rush"?"hold space or press the screen as the ring grows":phase==="in"?"hold space or press and hold":"release and follow the ring";
+  if($("hint").textContent!==action)$("hint").textContent=action;
+}
 function setHold(v) {
   if (!running) return;
   holding = v;
-  if (v && !joined) { joined = true; $("hint").classList.add("hidden"); }
+  if (v) joined = true;
 }
-addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); setHold(true); } });
+addEventListener("keydown", e => {
+  if (running && e.code==="Space" && !e.target.closest("button,a")) {
+    e.preventDefault();setHold(true);
+  }
+});
 addEventListener("keyup", e => { if (e.code === "Space") setHold(false); });
-addEventListener("pointerdown", e => { if (e.target.tagName !== "BUTTON") setHold(true); });
-["pointerup", "pointercancel", "blur"].forEach(ev => addEventListener(ev, () => setHold(false))); // never a stuck hold
+addEventListener("pointerdown", e => { if (e.isPrimary && e.button===0 && !e.target.closest("button,a")) setHold(true); });
+["pointerup","pointercancel","blur"].forEach(ev=>addEventListener(ev,()=>setHold(false)));
+
 addEventListener("contextmenu", e => { if (running) e.preventDefault(); });             // long-press menu on phones
 addEventListener("keydown", e => { if (e.key === "Escape" && running) finish(); });
 // pause the clock while the tab is hidden, so nobody comes back to a finished run
@@ -562,7 +596,7 @@ $("checkout").onclick = () => {
   if (running) return;                                  // no double starts
   ["q","note"].forEach(i => $(i).classList.add("hidden"));
   clearTimeout(whisk); whisk = null;
-  // transport: the cart rushes past you and blurs away while the world opens from the centre
+  // Fade the cart as the road comes into focus.
   const shop = $("shop"), cv = renderer.domElement;
   shop.classList.toggle("calm", REDUCED); cv.classList.toggle("calm", REDUCED);
   shop.classList.add("warp"); cv.classList.remove("hidden"); cv.classList.add("warpIn");
@@ -589,7 +623,7 @@ function finish() {
   const t = (performance.now() - t0) / 1000;
   $("stats").textContent = t < DUR - 0.5
     ? `You skipped at ${Math.round(speedNow * 100)} km/h. That's fine too.`
-    : `100 → 0 km/h in 30 seconds` + (syncT > 0.5 ? ` · in sync with your breath for ${Math.round(syncT)}s` : "");
+    : "100 → 0 km/h in 30 seconds";
   $("end").classList.remove("hidden");
   $("q").classList.remove("hidden");
 }
@@ -612,10 +646,6 @@ function loop(now) {
   brake = Math.min(0.35, syncT * 0.03);           // breathing in sync brakes harder; never a penalty
   if (phase !== lastPhase && lastPhase && navigator.vibrate && navigator.userActivation?.hasBeenActive) navigator.vibrate(25); // gentle tick on phones
   lastPhase = phase;
-  $("guide").style.transform = `scale(${0.42 + 0.58 * g})`;
-  $("orb").style.transform = `scale(${0.42 + 0.58 * shown})`;
-  $("breath").classList.toggle("sync", inSync);
-  $("count").textContent = phase === "rush" ? "" : String(Math.ceil(phase === "in" ? 4 - c : 10 - c));
 
   const speed = Math.max(0, base(t) * (1 - brake * Math.min(1, (t - 4) / 6)));
   speedNow = speed;
@@ -627,11 +657,10 @@ function loop(now) {
   lightValley(k);
   updateMotion(t,dt,speed);
 
-
   const here = t > DUR - 3 || (t > 10 && speed < 0.02);
   const cue = here ? "You're here." : phase === "rush" ? "You're moving fast." : phase === "in" ? "breathe in" : "and slowly out";
   if ($("cue").textContent !== cue) $("cue").textContent = cue; // only announce changes (screen readers)
-  if (here) $("count").textContent = "";
+  showBreath(t,phase,c,g,shown,here);
   $("kmh").textContent = Math.round(speed * 100) + " km/h";
 
   let loud = null;
