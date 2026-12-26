@@ -195,14 +195,24 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.domElement.classList.add("hidden");
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
-const RUSH = new THREE.Color("#B9E07A"), CALM = new THREE.Color("#FBF4EA");
-scene.fog = new THREE.Fog(RUSH.clone(), 10, 120);
-scene.background = RUSH.clone();
+const RUSH = new THREE.Color("#E3E5A7"), CALM = new THREE.Color("#FFE9BF");
+scene.fog = new THREE.Fog(RUSH.clone(), 6, 108);
 const camera = new THREE.PerspectiveCamera(100, innerWidth / innerHeight, 0.1, 300);
 camera.position.set(0, 1.6, 0);
-scene.add(new THREE.HemisphereLight("#FBF4EA", "#87A04D", 1.4));
-
-const sun = new THREE.DirectionalLight("#FFF6E6", 1.1); sun.position.set(-30, 40, -20); scene.add(sun);
+const fill = new THREE.HemisphereLight("#FFF9E4","#B1B77C",1.65);
+const sun = new THREE.DirectionalLight("#FFF3C9",2.25);
+sun.target.position.set(0,0,-22);
+sun.position.set(39,25,-74);
+scene.add(fill,sun,sun.target);
+// Restrict the moving shadow pass to the foreground and a short approach.
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+sun.castShadow=true;
+Object.assign(sun.shadow.camera,{left:-39,right:39,bottom:-21,top:21,near:1,far:138});
+sun.shadow.camera.updateProjectionMatrix();
+sun.shadow.mapSize.set(1536,1024);
+sun.shadow.bias=-.00025;
+sun.shadow.normalBias=.032;
 
 // seeded RNG: every replay looks identical (animate skill: deterministic replay)
 let seed = 20261219;
@@ -223,7 +233,9 @@ const dummy = new THREE.Object3D(), tint = new THREE.Color();
 const trunk = new THREE.CylinderGeometry(.105,.19,2,6);
 const crown = new THREE.IcosahedronGeometry(1,0);
 const stone = new THREE.DodecahedronGeometry(1,0);
-const blade = new THREE.ConeGeometry(.038,1,3);
+const blade = new THREE.ConeGeometry(.026,1,3);
+blade.translate(0,.5,0);
+blade.rotateZ(.32);
 function plant(group, shape, list) {
   const mesh = new THREE.InstancedMesh(shape,groveMat,list.length);
   list.forEach(([x,y,z,w,h,b,yaw,color],i)=>{
@@ -234,6 +246,7 @@ function plant(group, shape, list) {
     mesh.setMatrixAt(i,dummy.matrix);
     mesh.setColorAt(i,tint.set(color));
   });
+  mesh.castShadow=shape!==blade;
   group.add(mesh);
 }
 function valleySection(start) {
@@ -250,13 +263,15 @@ function valleySection(start) {
   }
   grid.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
   grid.computeVertexNormals();
-  group.add(new THREE.Mesh(grid,terrainMat));
+  const ground=new THREE.Mesh(grid,terrainMat);
+  ground.receiveShadow=true;
+  group.add(ground);
   const trees=[], leaves=[], rocks=[], grasses=[];
   for(let side of [-1,1]){
     for(let i=0;i<25;i++){
       const d=start+(i+.15+rand()*.7)*SECTION/25;
-      const margin=smooth(260,450,d);
-      const x=side*(3.4+margin*2.1+(i%2 ? 4+rand()*13 : rand()*3.2));
+      const margin=smooth(260,1150,d);
+      const x=side*(3.4+margin*3.35+(i%2 ? 4+rand()*13 : rand()*3.2));
       const y=height(x,d), z=start-d, size=.68+rand()*.85, a=rand()*P;
       if(rand()<.22){
         rocks.push([x,y+.12,z,.7*size,.41*size,.52*size,a,"#ACA885"]);
@@ -270,7 +285,7 @@ function valleySection(start) {
     for(let i=0;i<134;i++){
       const x=side*(1.83+rand()**2*8), d=start+rand()*SECTION;
       const h=.07+.25*rand();
-      grasses.push([x,height(x,d)+h*.44,start-d,1.3,h,1,rand()*P,rand()<.6?"#CFDB6D":"#738637"]);
+      grasses.push([x,height(x,d)-.015,start-d,1.3,h,1,rand()*P,rand()<.6?"#CFDB6D":"#738637"]);
     }
   }
   plant(group,trunk,trees); plant(group,crown,leaves);
@@ -294,35 +309,69 @@ const roadMap=new THREE.CanvasTexture(road);
 roadMap.colorSpace=THREE.SRGBColorSpace;roadMap.wrapT=THREE.RepeatWrapping;
 roadMap.repeat.y=10;
 const path=new THREE.Mesh(new THREE.PlaneGeometry(3.6,160),new THREE.MeshLambertMaterial({map:roadMap}));
-path.rotation.x=-Math.PI/2;path.position.set(0,.012,-77);scene.add(path);
+path.rotation.x=-Math.PI/2;path.position.set(0,.012,-77);
+path.receiveShadow=true;scene.add(path);
 
 // Layered distant ridges stay anchored to the horizon as the field of view changes.
-function skyline() {
+function skyline(warm) {
   const sheet=document.createElement("canvas");sheet.width=1920;sheet.height=1080;
   const g=sheet.getContext("2d");
-  g.fillStyle="#C7DE94";g.fillRect(0,0,1920,1080);
+  const sky=g.createLinearGradient(0,0,0,540);
+  sky.addColorStop(0,warm?"#B6C7AB":"#658876");
+  sky.addColorStop(.64,warm?"#F9DFAB":"#D8E6A3");
+  sky.addColorStop(1,warm?"#FFE9BF":"#F7E7AD");
+  g.fillStyle=sky;g.fillRect(0,0,1920,1080);
+  const colors=warm?["#E2C593","#C7B67A","#B2AF6F","#959D59"]:["#D3CC90","#B2C177","#94AA60","#738D4A"];
   for(let layer=0;layer<4;layer++){
     g.beginPath();g.moveTo(0,1080);
     for(let i=0;i<=96;i++){
       const u=i/96, edge=Math.abs(u-.5);
-      const rise=(.12+.32*edge+.035*Math.sin(19*u+layer*2)+.018*Math.sin(53*u+layer)+rand()*.021-layer*.047);
-      g.lineTo(u*1920,540-1080*rise);
+      const ridge=.098+.34*edge+.032*Math.sin(19*u+layer*2)+.017*Math.sin(52*u+layer)+.012*Math.sin(427*u+layer)-layer*.041;
+      const gap=1-.44*Math.exp(-((u-.706)**2)/.008);
+      g.lineTo(u*1920,540-1080*ridge*gap);
     }
-    g.lineTo(1920,1080);g.closePath();
-    g.fillStyle=["#D5D396","#B4C47A","#9BB260","#839C50"][layer];g.fill();
+    g.lineTo(1920,1080);g.closePath();g.fillStyle=colors[layer];g.fill();
   }
-  const texture=new THREE.CanvasTexture(sheet);texture.colorSpace=THREE.SRGBColorSpace;
+  const texture=new THREE.CanvasTexture(sheet);
+  texture.colorSpace=THREE.SRGBColorSpace;
   return texture;
 }
-scene.background=skyline();
-
-// ---- arrival glow: soft lime sun on the horizon, fades in as you settle ----
-const glowCanvas = document.createElement("canvas"); glowCanvas.width = glowCanvas.height = 128;
-const gx = glowCanvas.getContext("2d"), grad = gx.createRadialGradient(64, 64, 0, 64, 64, 64);
-grad.addColorStop(0, "rgba(232,246,196,1)"); grad.addColorStop(0.35, "rgba(200,232,138,.55)"); grad.addColorStop(1, "rgba(200,232,138,0)");
-gx.fillStyle = grad; gx.fillRect(0, 0, 128, 128);
-const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map:new THREE.CanvasTexture(glowCanvas), transparent:true, opacity:0, fog:false, depthWrite:false }));
-glow.position.set(0, 7, -110); glow.scale.set(70, 70, 1); scene.add(glow);
+// Screen-space horizon, drawn behind the real geometry. Blend two prepared
+// palettes in linear light, keeping the solar disc round at every aspect ratio.
+const skyMat=new THREE.ShaderMaterial({
+  depthWrite:false,depthTest:true,
+  uniforms:{mist:{value:scene.fog.color},early:{value:skyline(false)},late:{value:skyline(true)},settle:{value:0},aspect:{value:camera.aspect}},
+  vertexShader:`varying vec2 pos;
+    void main(){pos=uv;gl_Position=vec4(position.xy,1.,1.);}`,
+  fragmentShader:`varying vec2 pos;
+    uniform sampler2D early, late;
+    uniform vec3 mist;
+    uniform float settle,aspect;
+    void main(){
+      vec3 base=mix(texture2D(early,pos).rgb,texture2D(late,pos).rgb,settle);
+      // Match the fogged geometry at the skyline so distant crowns dissolve.
+      base=mix(mist,base,smoothstep(.535,.66,pos.y));
+      vec2 ray=(pos-vec2(.706,.714-.053*settle))*vec2(aspect,1.);
+      float r=length(ray);
+      float glow=.38*exp(-6.*r)+.29*exp(-31.*r);
+      base=mix(base,vec3(1.,.93,.52),glow);
+      float edge=.046+.009*settle;
+      base=mix(base,vec3(1.,1.,.9),1.-smoothstep(edge-.001,edge+.001,r));
+      gl_FragColor=vec4(base,1.);
+      #include <colorspace_fragment>
+    }`
+});
+const horizon=new THREE.Mesh(new THREE.PlaneGeometry(2,2),skyMat);
+horizon.frustumCulled=false;horizon.renderOrder=5;scene.add(horizon);
+function lightValley(k){
+  skyMat.uniforms.settle.value=k;
+  skyMat.uniforms.aspect.value=camera.aspect;
+  scene.fog.color.copy(RUSH).lerp(CALM,k);
+  scene.fog.far=108-38*k;
+  fill.intensity=1.65+.51*k;
+  sun.intensity=2.25-.55*k;
+  terrainMat.emissive.setRGB(.095*k,.072*k,.021*k);
+}
 
 // ---- speed streaks ----
 // soft cream wind streaks: fade at both ends, stretch with speed, keep clear of the centre (breath orb)
@@ -511,14 +560,11 @@ function loop(now) {
 
   travel += move;
   placeWorld();
-  glow.material.opacity = Math.pow(k, 2.5);
-  terrainMat.emissive.setRGB(.085*k,.065*k,.023*k);
+  lightValley(k);
   const stretch = 0.4 + 2.2 * speed * speed;      // streaks lengthen with speed, shrink to dots as you settle
   for (const s of streaks) { s.position.z += move * 2.2; if (s.position.z > 5) s.position.z -= 120; s.scale.z = stretch; }
   streakMat.opacity = REDUCED ? 0 : .7 * speed;
   $("vignette").style.opacity = REDUCED ? 0.1 * speed : 0.15 + 0.5 * speed; // tunnel vision opens as you calm
-  scene.fog.color.copy(RUSH).lerp(CALM,k);
-  scene.fog.far = 120 - 85 * k;
   camera.fov = REDUCED ? 70 : 112 - 52 * k; camera.updateProjectionMatrix();
   camera.position.y = 1.6 + (REDUCED ? 0 : Math.sin(t * (6 + 10 * speed)) * 0.08 * speed);
 
