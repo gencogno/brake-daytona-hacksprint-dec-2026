@@ -189,7 +189,7 @@
 
 <script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }</script>
 <script type="module">
-import * as THREE from "three";
+
 const $ = id => document.getElementById(id);
 let REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const DEBUG = new URLSearchParams(location.search).has("debug");
@@ -198,6 +198,59 @@ const setCalm = on => { REDUCED = on; document.body.classList.toggle("calm",on);
 setCalm(REDUCED);
 $("calmToggle").onclick = () => setCalm(!REDUCED);
 
+// ---------- landing + sneaky "?" ----------
+$("enter").onclick = () => { $("landing").classList.add("hidden"); $("shop").classList.remove("hidden"); };
+let whisk = null;
+$("q").onclick = () => {
+  if (whisk) return;
+  $("note").classList.remove("hidden");
+  const bar = $("barFill"); bar.style.transition = "none"; bar.style.width = "0";
+  requestAnimationFrame(() => { bar.style.transition = "width 6s linear"; bar.style.width = "100%"; });
+  whisk = setTimeout(() => { location.href = "https://www.instagram.com/cognoscene/"; }, 6000);
+};
+$("stay").onclick = () => { clearTimeout(whisk); whisk = null; $("note").classList.add("hidden"); };
+
+document.querySelectorAll("#end .choices button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#end .choices button").forEach(x => x.disabled = true);
+  b.classList.add("picked"); $("reply").textContent = b.dataset.r;
+});
+
+// Keep the mock checkout usable while WebGL loads or if the scene fails.
+let failed=false;
+function fallback(error){
+  if(failed)return;
+  failed=true;
+  console.warn("Valley unavailable",error);
+  const decide=()=>{
+    clearTimeout(whisk);
+    for(const id of ["shop","hud","skip","sound","kmh","note","debug"])$(id).classList.add("hidden");
+    document.body.style.touchAction="";
+    $("vignette").style.opacity=0;
+    document.querySelector("canvas")?.classList.add("hidden");
+    $("arrivalTitle").textContent="Your cart";
+    $("stats").textContent="The scene couldn’t load. You can still choose.";
+    $("end").classList.add("instant");
+    $("end").classList.remove("hidden");
+    $("q").classList.remove("hidden");
+    $("arrivalTitle").focus();
+  };
+  $("checkout").onclick=decide;
+  if($("shop").inert || pending)decide();
+}
+let pending=false;
+$("checkout").onclick=()=>{
+  pending=true;
+  $("checkout").textContent="Loading…";
+  $("checkout").disabled=true;
+};
+const timeout=setTimeout(()=>fallback("Load timeout"),10000);
+import("three").then(THREE=>{
+  if(failed)return;
+  init(THREE);
+  if(pending)$("checkout").onclick();
+}).catch(fallback).finally(()=>clearTimeout(timeout));
+
+function init(THREE){
 // ---------- scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:"high-performance" });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
@@ -305,7 +358,8 @@ function valleySection(start) {
   route.push(group);
   scene.add(group);
 }
-for(let start=0;start<1632;start+=SECTION)valleySection(start);
+// At most 4*48 + 24*(28/2.6 + 20/4.2) = 565 units, plus 125 ahead.
+for(let start=0;start<720;start+=SECTION)valleySection(start);
 
 // A continuous cream lane with worn edges and subtle, seeded grain.
 const road=document.createElement("canvas"); road.width=256;road.height=1024;
@@ -520,11 +574,11 @@ addEventListener("pointerdown", e => { if (e.isPrimary && e.button===0 && !e.tar
 addEventListener("contextmenu", e => { if (running) e.preventDefault(); });             // long-press menu on phones
 addEventListener("keydown", e => { if (e.key === "Escape" && running) finish(); });
 // pause the clock while the tab is hidden, so nobody comes back to a finished run
-let hiddenAt = 0;
+let hiddenAt = 0, frame = 0;
 document.addEventListener("visibilitychange", () => {
   if (!running) return;
-  if (document.hidden) { hiddenAt = performance.now(); holding = false; }
-  else if (hiddenAt) { const gap = performance.now() - hiddenAt; t0 += gap; last += gap; hiddenAt = 0; }
+  if (document.hidden) { hiddenAt = performance.now(); holding = false; cancelAnimationFrame(frame); }
+  else if (hiddenAt) { const gap = performance.now() - hiddenAt; t0 += gap; last += gap; hiddenAt = 0; frame=requestAnimationFrame(loop); }
 });
 
 // ---------- sound: off by default; HPF 40 Hz, low-pass closes with speed, limiter ----------
@@ -588,18 +642,6 @@ $("sound").onclick = () => {
   $("sound").textContent = "Sound: " + (on ? "on" : "off");
 };
 
-// ---------- landing + sneaky "?" ----------
-$("enter").onclick = () => { $("landing").classList.add("hidden"); $("shop").classList.remove("hidden"); };
-let whisk = null;
-$("q").onclick = () => {
-  if (whisk) return;
-  $("note").classList.remove("hidden");
-  const bar = $("barFill"); bar.style.transition = "none"; bar.style.width = "0";
-  requestAnimationFrame(() => { bar.style.transition = "width 6s linear"; bar.style.width = "100%"; });
-  whisk = setTimeout(() => { location.href = "https://www.instagram.com/cognoscene/"; }, 6000);
-};
-$("stay").onclick = () => { clearTimeout(whisk); whisk = null; $("note").classList.add("hidden"); };
-
 // ---------- flow ----------
 $("checkout").onclick = () => {
   if (running) return;                                  // no double starts
@@ -618,7 +660,7 @@ $("checkout").onclick = () => {
   ["hud","skip","sound","kmh"].forEach(i => $(i).classList.remove("hidden"));
   document.body.style.touchAction = "none";
   t0 = last = performance.now(); running = true; brake = 0; userLvl = 0; syncT = 0; joined = false;
-  requestAnimationFrame(loop);
+  frame=requestAnimationFrame(loop);
 };
 function finish(completed=false) {
   if (!running) return;
@@ -639,13 +681,18 @@ function finish(completed=false) {
   $("q").classList.remove("hidden");
 }
 $("skip").onclick = () => finish();
-document.querySelectorAll("#end .choices button").forEach(b => b.onclick = () => {
-  document.querySelectorAll("#end .choices button").forEach(x => x.disabled = true);
-  b.classList.add("picked"); $("reply").textContent = b.dataset.r;
-});
+function abortScene(error){
+  if(!running && !$("end").classList.contains("hidden"))return;
+  running=false;
+  cancelAnimationFrame(frame);
+  if(audio)audio.master.gain.setTargetAtTime(0,audio.ctx.currentTime,.05);
+  fallback(error);
+}
+renderer.domElement.addEventListener("webglcontextlost",abortScene);
+renderer.debug.onShaderError=()=>{throw new Error("Shader compilation failed")};
 
 function loop(now) {
-  if (!running) return;
+  if (!running || hiddenAt) return;
   const t = (now - t0) / 1000, dt = Math.min(.05, (now - last) / 1000); last = now;
   if (t >= DUR) return finish(true);
   // --- breathing: your orb rises while you hold, falls when you let go, at the guide's pace ---
@@ -690,24 +737,38 @@ function loop(now) {
     if (audio.master.gain.value > 0) loud = measure(audio);
   }
 
-  // Keep scenery intact when the renderer drops resolution.
-  frames++; if (frames > 30 && frames <= 150) ftSum += dt;
-  if (frames === 150 && !lowered && ftSum / 120 > 1 / 40) {
-    lowered = true; renderer.setPixelRatio(Math.min(renderer.getPixelRatio(),1));
+  // Require a sustained slow window before each step. Keep the grove intact.
+  if(t<24 && frames++>=30){
+    ftSum+=dt;
+    if(frames===90){
+      if(ftSum/60>1/48 && quality<3){
+        quality++;
+        if(quality===1){
+          pollen.geometry.instanceCount=70;
+          wind.geometry.instanceCount=48;
+        }else{
+          renderer.setPixelRatio(Math.min(renderer.getPixelRatio()*.85,quality===2?1.25:1));
+        }
+      }
+      ftSum=0; frames=30;
+    }
   }
   if (DEBUG) {
     $("debug").classList.remove("hidden");
-    $("debug").textContent = `fps ${Math.round(1 / Math.max(dt, 1e-3))}  px ${renderer.getPixelRatio()}${lowered ? " (lowered)" : ""}` +
+    $("debug").textContent = `fps ${Math.round(1 / Math.max(dt, 1e-3))}  px ${renderer.getPixelRatio()}${quality ? " (quality "+quality+")" : ""}` +
       (loud ? `\nLUFS momentary ${loud.momentary.toFixed(1)}  integrated ${loud.integrated.toFixed(1)}\nsample peak ${loud.peakDb.toFixed(1)} dBFS` : "");
-    window.__stats = { fps: 1 / Math.max(dt, 1e-3), lowered, loud };
+    window.__stats = { fps: 1 / Math.max(dt, 1e-3), lowered:quality>0, loud };
   }
-  renderer.render(scene, camera);
-  requestAnimationFrame(loop);
+  try{ renderer.render(scene,camera); }
+  catch(error){abortScene(error);return;}
+  frame=requestAnimationFrame(loop);
 }
-let frames = 0, ftSum = 0, lowered = false;
+let frames = 0, ftSum = 0, quality = 0;
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
+  if(!running&&!failed&&!$("end").classList.contains("hidden"))renderer.render(scene,camera);
 });
+}
 </script>
 </body>
 </html>
