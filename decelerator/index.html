@@ -33,7 +33,12 @@
   #orb::before {content:"";position:absolute;inset:5%;border-radius:50%;border-top:2px solid #ffffffbc;transform:rotate(-23deg)}
   #guide {border:2px dashed #344124b5;box-shadow:0 0 0 1px #fffbe8a6}
   #breath.pressing #orb {border-color:#354315;box-shadow:inset 0 0 25px #faffc7,0 0 0 6px #efffb975,0 0 36px #d4fa63ce}
-  #breath.resting {opacity:0;transition:opacity .75s}
+  #end {overflow:auto; background:radial-gradient(ellipse at center,#fff6d442,transparent 72%)}
+  #end .arrive {margin:auto;flex:none}
+  #end.calm .arrive {animation:fadeOnly .24s both}
+  #end.instant .arrive {animation:none}
+  body.calm #landing button {animation:none}
+  #end h2:focus {outline:none}
 
   #count { position:relative; font-family:"Newsreader",Georgia,serif; font-size:40px; color:var(--charcoal); }
   #cue { margin-top:20px; font-family:"Newsreader",Georgia,serif; font-size:26px; text-shadow:0 1px 10px var(--cream); }
@@ -44,7 +49,7 @@
   /* arrival card */
   .arrive { width:min(440px,90vw); padding:34px 32px 24px; border-radius:26px; text-align:center;
             background:rgba(251,244,234,.78); backdrop-filter:blur(16px) saturate(1.1); -webkit-backdrop-filter:blur(16px) saturate(1.1);
-            border:1px solid rgba(39,38,36,.12); box-shadow:0 20px 60px rgba(39,38,36,.12); animation:rise .8s ease-out both; }
+            border:1px solid rgba(39,38,36,.12); box-shadow:0 20px 60px rgba(39,38,36,.12); animation:rise .62s cubic-bezier(.2,.7,.3,1) both; }
   @keyframes rise { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:none; } }
   .arrive h2 { font-size:38px; margin-bottom:4px; }
   .arrive .stats { font-size:14px; color:#6b6a64; margin:0 0 18px; }
@@ -167,7 +172,7 @@
 <!-- arrival -->
 <div class="layer hidden" id="end">
   <div class="arrive">
-    <h2>You've arrived.</h2>
+    <h2 tabindex="-1" id="arrivalTitle">You've arrived.</h2>
     <p class="stats" id="stats"></p>
     <p class="ask">Your cart is still here. What feels right?</p>
     <div class="choices">
@@ -176,7 +181,7 @@
       <button data-r="Done. It's out of your cart.">Remove it</button>
       <button data-r="That's okay. Not knowing is a fine place to pause.">Not sure</button>
     </div>
-    <p class="reply" id="reply"></p>
+    <p class="reply" id="reply" aria-live="polite"></p>
     <button class="again" onclick="location.reload()">play again</button>
     <div class="foot">a cognoscene experiment · <a href="https://www.instagram.com/cognoscene/" target="_blank" rel="noopener">@cognoscene</a></div>
   </div>
@@ -189,7 +194,7 @@ const $ = id => document.getElementById(id);
 let REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const DEBUG = new URLSearchParams(location.search).has("debug");
 const DUR = 30, TOP = 1.0;
-const setCalm = on => { REDUCED = on; $("calmToggle").setAttribute("aria-pressed", on); $("calmToggle").textContent = "calmer motion: " + (on ? "on" : "off"); };
+const setCalm = on => { REDUCED = on; document.body.classList.toggle("calm",on); $("calmToggle").setAttribute("aria-pressed", on); $("calmToggle").textContent = "calmer motion: " + (on ? "on" : "off"); };
 setCalm(REDUCED);
 $("calmToggle").onclick = () => setCalm(!REDUCED);
 
@@ -200,6 +205,7 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.domElement.classList.add("hidden");
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
+const SUNLIT = new THREE.Color(0xfff1cd);
 const RUSH = new THREE.Color("#E3E5A7"), CALM = new THREE.Color("#FFE9BF");
 scene.fog = new THREE.Fog(RUSH.clone(), 6, 108);
 const camera = new THREE.PerspectiveCamera(100, innerWidth / innerHeight, 0.1, 300);
@@ -275,7 +281,7 @@ function valleySection(start) {
   for(let side of [-1,1]){
     for(let i=0;i<25;i++){
       const d=start+(i+.15+rand()*.7)*SECTION/25;
-      const margin=smooth(150,465,d);
+      const margin=smooth(150,465,d)+1.55*smooth(380,465,d);
       const x=side*(3.4+margin*3.35+(i%2 ? 4+rand()*13 : rand()*3.2));
       const y=height(x,d), z=start-d, size=.68+rand()*.85, a=rand()*P;
       if(rand()<.22){
@@ -368,11 +374,12 @@ const skyMat=new THREE.ShaderMaterial({
 });
 const horizon=new THREE.Mesh(new THREE.PlaneGeometry(2,2),skyMat);
 horizon.frustumCulled=false;horizon.renderOrder=5;scene.add(horizon);
-function lightValley(k){
+function lightValley(k,rest){
   skyMat.uniforms.settle.value=k;
   skyMat.uniforms.aspect.value=camera.aspect;
   scene.fog.color.copy(RUSH).lerp(CALM,k);
-  scene.fog.far=108-38*k;
+  scene.fog.far=108-38*k+18*rest;
+  scene.fog.color.lerp(SUNLIT,.55*rest);
   fill.intensity=1.65+.51*k;
   sun.intensity=2.25-.55*k;
   terrainMat.emissive.setRGB(.095*k,.072*k,.021*k);
@@ -406,7 +413,7 @@ function drift(count, pollen) {
           float radius=.32+age*1.7;
           vec2 p=dir*radius+vec2(.03*sin(time*.67+seed.w*32.),.06*sin(time*.52+a*3.));
           p+=position.xy*(.009+.021*seed.z);
-          alpha=(1.-smoothstep(.18,.82,speed))*.83;
+          alpha=(1.-smoothstep(.18,.82,speed))*.83*(1.-smoothstep(24.,27.8,time));
         #else
           float age=fract(seed.y+distanceRun*(.012+.011*seed.w));
           float radius=.37+age*age*1.85;
@@ -443,10 +450,10 @@ function updateMotion(t,dt,speed){
   air.distanceRun.value=travel;air.velocity.value=speed;
   air.aspect.value=camera.aspect;air.time.value=t;
   wind.visible=!REDUCED && speed>.08;
-  pollen.visible=!REDUCED && speed<.82;
+  pollen.visible=!REDUCED && speed<.82 && t<27.8;
   $("vignette").style.opacity=REDUCED?0:.54*rush;
   stride+=dt*(6+speed*7);
-  camera.fov=REDUCED?70:60+38*rush;
+  camera.fov=REDUCED?70:60+38*rush+4*smooth(24,28,t);
   camera.position.y=1.6+(REDUCED?0:Math.sin(stride)*.044*speed);
   camera.updateProjectionMatrix();
 }
@@ -464,33 +471,35 @@ placeWorld();
 // ---------- breathing + speed ----------
 let t0 = 0, running = false, holding = false, brake = 0, last = 0;
 let userLvl = 0, syncT = 0, joined = false, lastPhase = "", speedNow = 1;
-const guide = t => { const c = (t - 4) % 10; return t < 4 ? "rush" : c < 4 ? "in" : "out"; };
+const guide = t => { const c = (t - 4) % 10; return t >= 24 ? "rest" : t < 4 ? "rush" : c < 4 ? "in" : "out"; };
 const base = t => t < 4 ? TOP : t >= DUR - 2 ? 0 : TOP * Math.pow(1 - (t - 4) / (DUR - 6), 1.6);
 const ease = x => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x)));
 // guide level 0..1: inhale 4s (grows), exhale 6s (shrinks): ~6 breaths/min
-const guideLvl = t => { const p = guide(t), c = (t - 4) % 10; return p === "rush" ? 0.2 : p === "in" ? ease(c / 4) : 1 - ease((c - 4) / 6); };
+const guideLvl = t => { const p = guide(t), c = (t - 4) % 10; return p === "rest" ? 0 : p === "rush" ? 0.2 : p === "in" ? ease(c / 4) : 1 - ease((c - 4) / 6); };
 
 // A pulse marks the guide's exhale. It never indicates measured respiration.
-function showBreath(t,phase,c,g,shown,here){
+function showBreath(t,phase,c,g,shown){
   const level=phase==="rush" ? .2*(1-smooth(2.8,4,t)) : g;
   const radius=.42+.58*level;
+  const rest=phase==="rest";
   const target=joined ? shown : level;
+  $("breath").style.opacity=1-smooth(24,26.4,t);
+  $("cue").style.opacity=1-smooth(29,30,t);
   $("guide").style.transform="scale("+(radius+.085)+")";
   $("orb").style.transform="scale("+(.42+.58*target)+")";
-  $("breath").classList.toggle("pressing",holding);
-  $("breath").classList.toggle("resting",here);
+  $("breath").classList.toggle("pressing",holding&&!rest);
   $("gather").style.opacity=level*.86;
   $("gather").style.transform="scale("+(radius*1.62)+")";
   const pulse=$("ripple");
-  const age=phase==="out"&&!here&&!REDUCED ? (c-4)/2.05 : -1;
+  const age=phase==="out"&&!REDUCED ? (c-4)/2.05 : -1;
   if(age>=0 && age<1){
     const spread=1-(1-age)**3;
     pulse.style.transform="scale("+(1.085+spread*innerWidth/165)+")";
     pulse.style.opacity=smooth(0,.085,age)*(1-smooth(.18,.95,age));
   }else pulse.style.opacity=0;
-  const n=here||phase==="rush"?"":String(Math.ceil(phase==="in"?4-c:10-c));
+  const n=rest||phase==="rush"?"":String(Math.ceil(phase==="in"?4-c:10-c));
   if($("count").textContent!==n)$("count").textContent=n;
-  $("hint").style.visibility=here?"hidden":"visible";
+  $("hint").style.visibility=rest?"hidden":"visible";
   const action=phase==="rush"?"hold space or press the screen as the ring grows":phase==="in"?"hold space or press and hold":"release and follow the ring";
   if($("hint").textContent!==action)$("hint").textContent=action;
 }
@@ -611,7 +620,7 @@ $("checkout").onclick = () => {
   t0 = last = performance.now(); running = true; brake = 0; userLvl = 0; syncT = 0; joined = false;
   requestAnimationFrame(loop);
 };
-function finish() {
+function finish(completed=false) {
   if (!running) return;
   running = false;
   $("shop").classList.add("hidden");
@@ -620,14 +629,16 @@ function finish() {
   $("vignette").style.opacity = 0;
   if (audio) audio.master.gain.setTargetAtTime(0, audio.ctx.currentTime, .3);
   ["hud","skip","sound","kmh"].forEach(i => $(i).classList.add("hidden"));
-  const t = (performance.now() - t0) / 1000;
-  $("stats").textContent = t < DUR - 0.5
+  $("end").classList.toggle("calm",REDUCED);
+  $("end").classList.toggle("instant",!completed);
+  $("stats").textContent = !completed
     ? `You skipped at ${Math.round(speedNow * 100)} km/h. That's fine too.`
     : "100 → 0 km/h in 30 seconds";
   $("end").classList.remove("hidden");
+  $("arrivalTitle").focus({preventScroll:true});
   $("q").classList.remove("hidden");
 }
-$("skip").onclick = finish;
+$("skip").onclick = () => finish();
 document.querySelectorAll("#end .choices button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#end .choices button").forEach(x => x.disabled = true);
   b.classList.add("picked"); $("reply").textContent = b.dataset.r;
@@ -636,15 +647,15 @@ document.querySelectorAll("#end .choices button").forEach(b => b.onclick = () =>
 function loop(now) {
   if (!running) return;
   const t = (now - t0) / 1000, dt = Math.min(.05, (now - last) / 1000); last = now;
-  if (t >= DUR) return finish();
+  if (t >= DUR) return finish(true);
   // --- breathing: your orb rises while you hold, falls when you let go, at the guide's pace ---
   const phase = guide(t), c = (t - 4) % 10, g = guideLvl(t);
   userLvl = Math.min(1, Math.max(0, userLvl + (holding ? dt / 4 : -dt / 6)));
-  const shown = joined ? userLvl : g;              // never joined? the orb just breathes for you
+  const shown = joined ? userLvl*(1-smooth(24,26.4,t)) : g;              // never joined? the orb just breathes for you
   const inSync = joined && phase !== "rush" && Math.abs(userLvl - g) < 0.2;
-  if (inSync) syncT += dt;
+  if (inSync && phase!=="rest") syncT += dt;
   brake = Math.min(0.35, syncT * 0.03);           // breathing in sync brakes harder; never a penalty
-  if (phase !== lastPhase && lastPhase && navigator.vibrate && navigator.userActivation?.hasBeenActive) navigator.vibrate(25); // gentle tick on phones
+  if (phase !== "rest" && phase !== lastPhase && lastPhase && navigator.vibrate && navigator.userActivation?.hasBeenActive) navigator.vibrate(25); // gentle tick on phones
   lastPhase = phase;
 
   const speed = Math.max(0, base(t) * (1 - brake * Math.min(1, (t - 4) / 6)));
@@ -654,13 +665,13 @@ function loop(now) {
   // Integrate the same velocity for terrain, road texture and wind.
   travel += REDUCED ? 0 : speed*(28+20*speed)*dt;
   placeWorld();
-  lightValley(k);
+  lightValley(k,smooth(24,28,t));
   updateMotion(t,dt,speed);
 
-  const here = t > DUR - 3 || (t > 10 && speed < 0.02);
-  const cue = here ? "You're here." : phase === "rush" ? "You're moving fast." : phase === "in" ? "breathe in" : "and slowly out";
+  const here = t >= DUR - 2;
+  const cue = here ? "You're here." : phase === "rest" ? "Let go." : phase === "rush" ? "You're moving fast." : phase === "in" ? "breathe in" : "and slowly out";
   if ($("cue").textContent !== cue) $("cue").textContent = cue; // only announce changes (screen readers)
-  showBreath(t,phase,c,g,shown,here);
+  showBreath(t,phase,c,g,shown);
   $("kmh").textContent = Math.round(speed * 100) + " km/h";
 
   let loud = null;
